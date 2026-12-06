@@ -1,0 +1,239 @@
+.lobby-language {
+  position: absolute;
+  z-index: 4;
+  right: max(18px, env(safe-area-inset-right));
+  top: max(16px, env(safe-area-inset-top));
+}
+.language-picker {
+  border: 1px solid #d5c6a9;
+  border-radius: 4px;
+  background: #fffaf0;
+  padding: 7px 9px;
+  color: #433e33;
+  font: inherit;
+}
+.lobby-language select {
+  font-size: 12px;
+}
+.onboarding {
+  background: linear-gradient(90deg, #28332e44, transparent 58%);
+}
+.onboarding-card {
+  background: #faf6e9f5;
+  border: 1px solid #d5cbb5;
+  box-shadow: 0 10px 50px #232d283b;
+}
+.onboarding .tiny-overline {
+  color: #606e50;
+}
+.onboarding h1 {
+  color: #35483f;
+}
+.onboarding .enter-button,
+.garden-book .primary {
+  background: #405b4d;
+  color: #fff9e9;
+}
+.onboarding .enter-button:hover,
+.garden-book .primary:hover {
+  background: #304939;
+}
+.side-panel {
+  overscroll-behavior: contain;
+}
+.in-world > .vignette {
+  background: radial-gradient(ellipse at center, transparent 68%, #23372a18);
+}
+.in-world .brand {
+  background: #faf6e9dd;
+  padding: 6px 12px 6px 7px;
+  border-radius: 6px;
+}
+@media (max-width: 700px) {
+  .in-world .brand {
+    padding: 2px 8px 2px 3px;
+  }
+}
+.garden-book :where(fieldset, article) {
+  margin: 0 0 18px;
+}
+.garden-book fieldset {
+  padding: 0;
+  border: 0;
+}
+.garden-book legend,
+.record-label {
+  display: block;
+  margin-bottom: 9px;
+  color: #625a46;
+  font-size: 12px;
+}
+.placement > div {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 5px;
+}
+.placement button {
+  min-height: 32px;
+  font-size: 12px;
+  border-radius: 3px;
+  background: #eee7d7;
+  color: #554c3b;
+  border: 1px solid #d5cbb5;
+}
+.placement button[aria-pressed='true'] {
+  outline: 2px solid #456955;
+  outline-offset: 1px;
+}
+.garden-book label {
+  display: block;
+  color: #4c483b;
+  font-size: 12px;
+}
+.message-form textarea,
+.record-search input,
+.message-form select {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid #cbbfa9;
+  background: #fffdf6;
+  border-radius: 4px;
+  font: inherit;
+  color: inherit;
+}
+.message-form textarea {
+  resize: vertical;
+  min-height: 65px;
+  margin-top: 7px;
+}
+.record-options,
+.record-actions,
+.swatches,
+.record-preview,
+.garden-row,
+.record-browser h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.record-options {
+  justify-content: space-between;
+  margin: 10px 0;
+}
+.swatches button {
+  border-radius: 50%;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  color: #211d18;
+}
+.swatches button[aria-pressed='true'] {
+  outline: 1px solid #5f624c;
+  outline-offset: 2px;
+}
+.record-preview,
+.record-detail {
+  background: #eee8d9;
+  border: 1px solid #d9cfbc;
+  padding: 14px;
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+}
+.record-preview {
+  min-height: 55px;
+  margin: 12px 0;
+  font: 15px/1.5 var(--serif);
+}
+.paper-lantern,
+.stone-tile {
+  display: inline-block;
+  flex: none;
+  width: 27px;
+  height: 30px;
+  border-radius: 40%;
+  border-block: 3px solid #785536;
+  box-shadow:
+    inset 5px 0 0 #ffffff33,
+    inset -4px 0 0 #463a3629;
+}
+.stone-tile {
+  height: 22px;
+  border-radius: 4px;
+  border-color: #786e5a;
+}
+.record-detail blockquote {
+  margin: 9px 0 14px;
+  font: 18px/1.55 var(--serif);
+}
+.record-actions button,
+.garden-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 7px;
+}
+.record-browser {
+  margin-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.record-browser h3 {
+  font: 20px var(--serif);
+}
+.garden-book .record-search,
+.garden-book .mine-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.garden-book .mine-filter {
+  margin: 10px 0;
+}
+.garden-book .mine-filter input {
+  width: auto;
+  margin: 0;
+}
+.garden-row {
+  width: 100%;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  padding-block: 10px;
+}
+.garden-row span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.record-browser p,
+.form-notice {
+  font-size: 12px;
+  line-height: 1.6;
+}
+.form-notice {
+  border-left: 3px solid #839479;
+  padding-left: 10px;
+}
+@media (max-width: 700px) {
+  .lobby-language {
+    top: max(8px, env(safe-area-inset-top));
+    right: 10px;
+  }
+  .temple-app:has(.side-panel) .touch-controls {
+    display: none;
+  }
+  .social-tools button {
+    min-width: 29px;
+  }
+  .placement button {
+    min-height: 36px;
+  }
+}
+@media (max-height: 650px) {
+  .onboarding {
+    align-items: flex-start;
+  }
+  .lobby-language {
+    right: 6px;
+    top: 5px;
+  }
+}

@@ -2,13 +2,18 @@ import * as THREE from 'three';
 import { SEATS, type WorldInteractionKind } from '../../shared/world';
 import { bake, box, createArchitecture, cyl, material, shape, surfaceMaterial } from './architecture';
 import { createGardens } from './nature';
+import { createVillage } from './village';
+import type { SharedRecord } from '../../shared/records';
+export { getRecordHit } from './village';
 
 export interface Environment {
   group: THREE.Group;
   pickables: THREE.Object3D[];
   update: (time: number, dt: number, player: { x: number; z: number }, camera?: THREE.Vector3) => void;
   setOccupied: (seats: Record<string, string>) => void;
-  setQuality: (quality: 'low' | 'medium' | 'high') => void;
+  setQuality: (quality: 'low' | 'medium' | 'high' | 'ultra') => void;
+  setRecords: (records: readonly SharedRecord[]) => void;
+  setDayPhase: (phase: 'sunrise' | 'day' | 'sunset' | 'night') => void;
   triggerInteraction: (kind: WorldInteractionKind, elapsed: number) => void;
   resetInteractions: () => void;
   dispose: () => void;
@@ -19,12 +24,15 @@ export function createEnvironment(): Environment {
   group.name = 'An Nhiên · temple and gardens';
   const pickables: THREE.Object3D[] = [];
   const architecture = createArchitecture(),
-    gardens = createGardens();
+    gardens = createGardens(),
+    village = createVillage();
   architecture.structure.name = 'main-hall';
   architecture.roof.name = 'main-hall-roof';
   gardens.detail.name = 'garden-architecture';
   gardens.living.name = 'living-garden';
   group.add(gardens.ground, gardens.detail, gardens.living, architecture.structure, architecture.roof);
+  group.add(village.group);
+  pickables.push(...village.pickables);
   gardens.ground.traverse((o) => {
     if (o instanceof THREE.Mesh && o.userData.ground) pickables.push(o);
   });
@@ -62,32 +70,34 @@ export function createEnvironment(): Environment {
   const seats = new Map<string, { disc: THREE.Mesh; ring: THREE.Mesh }>();
   const trim = new THREE.Group();
   for (const seat of SEATS) {
+    const base = seat.y - 0.06,
+      parent = seat.id.startsWith('seat-') ? group : village.group;
     // Woven square mat, rounded cushion and concentric stitched seams.
-    box(trim, matMaterial, [seat.x, 0.628, seat.z], [1.8, 0.055, 1.8]);
+    box(trim, matMaterial, [seat.x, base + 0.028, seat.z], [1.8, 0.055, 1.8]);
     for (const dx of [-0.82, 0.82])
-      box(trim, cushionSeam, [seat.x + dx, 0.658, seat.z], [0.018, 0.012, 1.65]);
+      box(trim, cushionSeam, [seat.x + dx, base + 0.058, seat.z], [0.018, 0.012, 1.65]);
     for (const dz of [-0.82, 0.82])
-      box(trim, cushionSeam, [seat.x, 0.658, seat.z + dz], [1.65, 0.012, 0.018]);
-    const disc = shape(group, new THREE.CylinderGeometry(0.67, 0.72, 0.14, 32), cushionMat, [
+      box(trim, cushionSeam, [seat.x, base + 0.058, seat.z + dz], [1.65, 0.012, 0.018]);
+    const disc = shape(parent, new THREE.CylinderGeometry(0.67, 0.72, 0.14, 32), cushionMat, [
       seat.x,
-      0.74,
+      base + 0.14,
       seat.z,
     ]);
     disc.name = seat.id;
     disc.userData.seatId = seat.id;
     pickables.push(disc);
-    cyl(trim, cushionEdge, [seat.x, 0.688, seat.z], [0.72, 0.038, 0.72]);
+    cyl(trim, cushionEdge, [seat.x, base + 0.088, seat.z], [0.72, 0.038, 0.72]);
     for (const radius of [0.49, 0.6, 0.69])
       shape(
         trim,
         new THREE.TorusGeometry(radius, 0.012, 4, 32),
         cushionSeam,
-        [seat.x, 0.812, seat.z],
+        [seat.x, base + 0.212, seat.z],
         [1, 1, 1],
         [-Math.PI / 2, 0, 0],
       );
     const ring = shape(
-      group,
+      parent,
       new THREE.RingGeometry(0.78, 0.81, 40),
       new THREE.MeshBasicMaterial({
         color: '#e0c985',
@@ -96,7 +106,7 @@ export function createEnvironment(): Environment {
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
-      [seat.x, 0.66, seat.z],
+      [seat.x, seat.y, seat.z],
       [1, 1, 1],
       [-Math.PI / 2, 0, 0],
     );
@@ -167,6 +177,8 @@ export function createEnvironment(): Environment {
   return {
     group,
     pickables,
+    setRecords: village.setRecords,
+    setDayPhase: village.setDayPhase,
     triggerInteraction(kind, elapsed) {
       gardens.triggerInteraction(kind, elapsed);
     },
@@ -175,6 +187,7 @@ export function createEnvironment(): Environment {
     },
     update(time, dt, player, camera) {
       gardens.update(time, player, camera);
+      village.update(time, player);
       const target = Math.abs(player.x) < 10.8 && player.z < 9.4 && player.z > -14.5 ? 0 : 1;
       roofOpacity = THREE.MathUtils.damp(roofOpacity, target, 3.5, dt);
       architecture.roof.visible = roofOpacity > 0.025;
@@ -210,7 +223,8 @@ export function createEnvironment(): Environment {
       shadowCasters.forEach((mesh) => {
         mesh.castShadow = quality !== 'low';
       });
-      gardens.setQuality(quality);
+      gardens.setQuality(quality === 'ultra' ? 'high' : quality);
+      village.setQuality(quality);
     },
     dispose() {
       if (disposed) return;

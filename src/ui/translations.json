@@ -1,0 +1,321 @@
+{
+  "Đang tải bộ dựng cảnh": ["Loading the renderer", "렌더러 불러오는 중"],
+  "Đã tải mã và phông chữ": ["Code and fonts loaded", "코드와 글꼴 준비 완료"],
+  "Không thể khởi tạo cảnh 3D. Hãy bật tăng tốc đồ họa trong trình duyệt rồi tải lại trang.": [
+    "The 3D scene could not start. Enable graphics acceleration and reload.",
+    "3D 장면을 열 수 없습니다. 그래픽 가속을 켠 뒤 새로고침하세요."
+  ],
+  "Trình duyệt này chưa hỗ trợ chế độ toàn màn hình.": [
+    "This browser could not open fullscreen.",
+    "이 브라우저에서는 전체 화면을 열 수 없습니다."
+  ],
+  "Đã sao chép đường dẫn phòng.": ["Room link copied.", "방 링크를 복사했습니다."],
+  "Chọn và sao chép liên kết trong bảng phòng.": [
+    "Copy the invitation in the rooms panel.",
+    "방 메뉴에서 초대 링크를 복사하세요."
+  ],
+  "An Nhiên — đưa góc nhìn về ban đầu": ["An Nhiên · reset camera", "안니엔 · 카메라 초기화"],
+  "Chọn phòng": ["Choose a room", "방 선택"],
+  "Đang kết nối": ["Connecting", "연결 중"],
+  "Mất kết nối": ["Offline", "연결 끊김"],
+  "Chia sẻ phòng": ["Share room", "방 공유"],
+  "Hướng dẫn": ["Controls", "조작법"],
+  "Cài đặt": ["Settings", "설정"],
+  "Thoát toàn màn hình": ["Exit fullscreen", "전체 화면 종료"],
+  "Toàn màn hình": ["Fullscreen", "전체 화면"],
+  "Mất kết nối · Đang thử kết nối lại": ["Connection lost · reconnecting", "연결이 끊겼습니다 · 재연결 중"],
+  "TRỞ VỀ VỚI HƠI THỞ": ["MEDITATION", "명상"],
+  "Hít vào. Thở ra.": ["Breathe in. Breathe out.", "숨을 들이쉬고 내쉬세요."],
+  "Không cần vội. Bạn đang ở đây.": ["Let your shoulders rest.", "어깨에 힘을 빼세요."],
+  "Đứng dậy": ["Stand up", "일어나기"],
+  "108 LỄ AN LÀNH": ["108 BOWS", "108배"],
+  "Đang lễ Phật": ["Bowing", "절하는 중"],
+  "Dừng sau lượt này": ["Stopping after this bow", "이번 절을 마친 뒤 멈춤"],
+  "Đã hoàn tất lượt hiện tại": ["Bow completed", "절을 마쳤습니다"],
+  "Các phòng thiền": ["Temple rooms", "산사 방"],
+  "Âm thanh": ["Sound", "소리"],
+  "Chuỗi 108 hạt": ["108 prayer beads", "108 염주"],
+  "Người đang có mặt": ["Visitors here", "현재 방문객"],
+  "Hành trang": ["Places", "장소"],
+  "Đóng bảng": ["Close panel", "닫기"],
+  "Chính điện": ["Main hall", "대웅전"],
+  "Sân chùa": ["Temple courtyard", "절 마당"],
+  "THIỀN VIỆN AN NHIÊN": ["AN NHIÊN TEMPLE", "안니엔 산사"],
+  "bước đi": ["walk", "걷기"],
+  "chạy": ["run", "달리기"],
+  "tương tác": ["interact", "상호작용"],
+  "Kéo để nhìn": ["Drag to look", "끌어서 둘러보기"],
+  "Thực hành": ["Practice", "수행"],
+  "Đang đến…": ["Approaching…", "이동 중…"],
+  "Ngồi thiền": ["Meditate", "좌선"],
+  "Dừng lễ": ["Stop bowing", "절 멈추기"],
+  "Tiếp tục": ["Continue", "계속"],
+  "Lễ Phật": ["Bow", "절하기"],
+  "Chắp tay": ["Join palms", "합장"],
+  "Chuỗi hạt": ["Prayer beads", "염주"],
+  "Đưa camera về góc ban đầu": ["Reset camera", "카메라 초기화"],
+  "Góc nhìn": ["Camera", "시점"],
+  "Một chút gián đoạn": ["The garden could not open", "정원을 열 수 없습니다"],
+  "Tải lại trang": ["Reload", "새로고침"],
+  "Chưa lấy được danh sách phòng từ máy chủ.": [
+    "Could not load the room list.",
+    "방 목록을 불러오지 못했습니다."
+  ],
+  "CÙNG NHAU HIỆN DIỆN": ["ROOMS", "방"],
+  "Một chốn an lành": ["Choose a room", "방 선택"],
+  "Chọn một phòng, mời một người bạn cùng ngồi lại.": [
+    "Choose a space to sit with a friend.",
+    "친구와 함께 머물 방을 고르세요."
+  ],
+  "Nhánh {0} · ": ["Instance {0} · ", "공간 {0} · "],
+  "người đang có mặt": ["visitors present", "명 접속 중"],
+  "Vào phòng công khai theo tên": ["Enter a public room by name", "공개 방 이름으로 입장"],
+  "Ví dụ: sen-hong": ["For example, sen-hong", "예: sen-hong"],
+  "Nhánh": ["Instance", "공간"],
+  "Nhánh phòng": ["Room instance", "방 공간"],
+  "Nhóm vùng": ["Region", "지역"],
+  "Vào phòng": ["Join room", "방 입장"],
+  "Tạo phòng riêng có link mời": ["Create an invitation-only room", "초대 전용 방 만들기"],
+  "Trở về phòng chính": ["Return to the main room", "기본 방으로 돌아가기"],
+  "Rời chùa · về màn hình chào": ["Leave the temple", "산사 나가기"],
+  "Liên kết phòng hiện tại": ["Current room invitation", "현재 방 초대 링크"],
+  "Sao chép liên kết": ["Copy invitation", "초대 링크 복사"],
+  "Nhóm vùng phân tách các phòng trên máy chủ hiện tại; chưa phải máy chủ đặt tại từng vùng địa lý.": [
+    "Region labels group rooms on the same server.",
+    "지역 이름은 같은 서버 안에서 방을 구분합니다."
+  ],
+  "Gió qua tán lá": ["Wind in the trees", "나뭇잎 바람"],
+  "Tiếng chim trong vườn": ["Garden birds", "새소리"],
+  "Chuông chùa": ["Temple bell", "범종"],
+  "Nhịp mõ nhẹ": ["Wooden drum", "목탁"],
+  "Giai điệu thiền": ["Courtyard music", "마당 음악"],
+  "LẮNG NGHE KHOẢNG LẶNG": ["SOUND MIXER", "소리 설정"],
+  "Thanh âm an lành": ["Sound mixer", "소리 조절"],
+  "Một chút thiên nhiên, vừa đủ để trở về.": [
+    "Choose which sounds follow your visit.",
+    "원하는 소리를 설정하세요."
+  ],
+  "Âm thanh đang bật": ["Sound on", "소리 켜짐"],
+  "Bật âm thanh": ["Enable sound", "소리 켜기"],
+  "Âm lượng": ["Volume", "음량"],
+  "Thỉnh một tiếng chuông": ["Preview the bell", "종소리 듣기"],
+  "MỖI HẠT, MỘT NIỆM AN LÀNH": ["PRAYER BEADS", "염주 수행"],
+  "Chạm hoặc vuốt trên chuỗi. Nhẹ nhàng từng hạt một.": [
+    "Tap or swipe to move a bead.",
+    "누르거나 밀어서 염주알을 넘기세요."
+  ],
+  "Lần thêm một hạt": ["Advance one bead", "한 알 넘기기"],
+  "TRÊN 108 HẠT": ["OF 108 BEADS", "/ 108알"],
+  "Trọn một vòng. Tâm thêm an.": ["One full round.", "한 바퀴를 마쳤습니다."],
+  "Hít vào an tĩnh · Thở ra nhẹ nhàng": ["Breathe in · Breathe out", "들이쉬고 · 내쉬어요"],
+  "Lần một hạt": ["Move one bead", "한 알 넘기기"],
+  "Bắt đầu vòng mới": ["Start a new round", "새 바퀴 시작"],
+  "THEO CÁCH CỦA BẠN": ["PREFERENCES", "환경 설정"],
+  "Một chút riêng mình": ["Your preferences", "나의 설정"],
+  "Tên gọi nhẹ nhàng, một màu áo yêu thích.": [
+    "Choose your name and robe color.",
+    "이름과 옷 색상을 선택하세요."
+  ],
+  "Đã cập nhật tên và màu áo.": ["Name and robe updated.", "이름과 옷 색상을 저장했습니다."],
+  "Tên trong sân chùa": ["Temple nickname", "산사 별명"],
+  "Màu áo": ["Robe color", "옷 색상"],
+  "Màu áo {0}": ["Robe color {0}", "옷 색상 {0}"],
+  "Lưu thay đổi": ["Save changes", "변경 저장"],
+  "Chất lượng hình ảnh": ["Graphics quality", "그래픽 품질"],
+  "Tự động theo thiết bị": ["Automatic", "자동"],
+  "Cao · Bóng đổ mềm": ["High · soft shadows", "높음 · 부드러운 그림자"],
+  "Vừa · Cân bằng": ["Medium · balanced", "중간 · 균형"],
+  "Nhẹ · Tiết kiệm tài nguyên": ["Low · economical", "낮음 · 절전"],
+  "Khôi phục góc nhìn": ["Reset camera", "시점 초기화"],
+  "Đo tại trình duyệt:": ["Browser measurement:", "브라우저 측정값:"],
+  "khung hình/giây ·": ["FPS ·", "FPS ·"],
+  "lệnh vẽ/khung. Kết quả thay đổi theo thiết bị và góc nhìn.": [
+    "draw calls per frame. Results vary with the view and device.",
+    "프레임당 드로 호출. 기기와 시점에 따라 달라집니다."
+  ],
+  "Tên, màu áo và sổ thực hành được lưu trên thiết bị này.": [
+    "Your nickname, robe and practice journal are saved on this device.",
+    "별명, 옷 색상과 수행 일지는 이 기기에 저장됩니다."
+  ],
+  "CỨ THẬT CHẬM THÔI": ["VISITOR GUIDE", "방문 안내"],
+  "Dạo bước trong chùa": ["Explore the temple", "산사 둘러보기"],
+  "Không có đích đến. Chỉ có những bước chân bình yên.": ["Movement and rituals", "이동과 수행"],
+  "Đi một chút": ["Walk", "걷기"],
+  "WASD hoặc phím mũi tên. Giữ Shift để chạy. Trên điện thoại, dùng cần cảm ứng; nút Chạy bật/tắt chạy.": [
+    "Move with WASD or arrows. Hold Shift to run. On mobile, use the touch stick and Run button.",
+    "WASD 또는 방향키로 이동하고 Shift를 눌러 달리세요. 휴대폰에서는 조이스틱과 달리기 버튼을 사용하세요."
+  ],
+  "Nhìn quanh": ["Look around", "둘러보기"],
+  "Kéo chuột hoặc vuốt để xoay. Cuộn chuột hoặc chụm hai ngón tay để phóng to, thu nhỏ.": [
+    "Drag to orbit. Scroll or pinch to zoom.",
+    "드래그로 회전하고 휠이나 두 손가락으로 확대하세요."
+  ],
+  "Ngồi lại": ["Take a seat", "앉기"],
+  "Nhấn E hoặc F gần bồ đoàn trống để ngồi. Nhấn E trước tượng Phật để cầu nguyện, nhấn lại để kết thúc. Bạn cũng có thể chọn Ngồi thiền để tự đi đến.": [
+    "Press E or F beside a free cushion. Press E by the altar to pray or finish. Meditate walks to a free cushion.",
+    "빈 방석 옆에서 E 또는 F를 누르세요. 불단 앞에서 E로 기도를 시작하거나 마칩니다. 좌선을 누르면 빈 방석까지 이동합니다."
+  ],
+  "Lễ Phật & chắp tay": ["Bows and greetings", "절과 합장"],
+  "Mỗi lượt lễ hoàn chỉnh được tính một lần. Dừng sẽ kết thúc lượt đang thực hiện rồi nghỉ.": [
+    "A bow counts at the end of its movement. Stop lets the current bow finish.",
+    "동작을 마치면 한 번으로 셉니다. 멈추기를 누르면 이번 절을 마친 뒤 일어납니다."
+  ],
+  "Cùng hiện diện": ["Visit together", "함께 머물기"],
+  "Chia sẻ cùng đường dẫn phòng để thấy nhau khi máy chủ đang kết nối. Bồ đoàn được giữ riêng cho người đã ngồi.": [
+    "Share your room link to meet. Occupied cushions are reserved.",
+    "방 링크를 공유해 만나세요. 누군가 앉은 방석은 그 방문객에게 배정됩니다."
+  ],
+  "“Một hơi thở sâu,": ["“One deep breath,", "“깊은 숨 한 번,"],
+  "một khoảng trời rộng.”": ["an open sky.”", "넓어진 하늘.”"],
+  "Dán liên kết mời có tên phòng.": [
+    "Paste an invitation containing a room.",
+    "방 이름이 포함된 초대 링크를 붙여 넣으세요."
+  ],
+  "Chưa kết nối được máy chủ. Vui lòng thử lại.": [
+    "Could not connect. Please try again.",
+    "연결하지 못했습니다. 다시 시도하세요."
+  ],
+  "Liên kết chưa hợp lệ.": ["The invitation is invalid.", "초대 링크가 올바르지 않습니다."],
+  "Vào SANSA Zen Garden": ["Enter SANSA Zen Garden", "SANSA Zen Garden 입장"],
+  "Tên hiển thị": ["Display name", "표시 이름"],
+  "Người bạn đồng hành": ["Choose your companion", "동반자 선택"],
+  "Áo đất · tĩnh tại": ["Earth robe", "흙빛 옷"],
+  "Áo sen · nhẹ nhàng": ["Lotus robe", "연꽃빛 옷"],
+  "Áo rêu · thanh bình": ["Moss robe", "이끼빛 옷"],
+  "Cách tham gia": ["Entry options", "입장 방식"],
+  "Vào chùa": ["Visit", "입장"],
+  "Tạo phòng": ["Create room", "방 만들기"],
+  "Cùng bạn bè": ["Invitation", "초대"],
+  "Quyền vào phòng": ["Room access", "방 공개 설정"],
+  "Riêng tư — chỉ người có link mời": ["Private · invitation required", "비공개 · 초대 전용"],
+  "Công khai — xuất hiện trong danh sách": ["Public · listed in room directory", "공개 · 방 목록에 표시"],
+  "Liên kết mời": ["Invitation link", "초대 링크"],
+  "Dán link bạn bè gửi cho bạn": ["Paste your friend's invitation", "친구의 초대 링크를 붙여 넣으세요"],
+  "Phòng": ["Room", "방"],
+  "Đang vào phòng…": ["Entering…", "입장 중…"],
+  "Tạo phòng và bước vào": ["Create room and enter", "방 만들고 입장"],
+  "Bước vào sân chùa": ["Enter the temple", "산사 들어가기"],
+  "Không cần tài khoản · Âm thanh thiên nhiên khi vào chùa": [
+    "Guest access · Nature sounds begin on entry",
+    "가입 없이 방문 · 입장하면 자연 소리가 들립니다"
+  ],
+  "Tin nhắn chưa gửi được.": ["Message could not be sent.", "메시지를 보내지 못했습니다."],
+  "Trò chuyện": ["Chat", "대화"],
+  "hiện diện": ["present", "명 접속"],
+  "Túi hành trang": ["Places and discoveries", "장소와 방문 기록"],
+  "Vẫy tay": ["Wave", "손 흔들기"],
+  "Trò chuyện trong phòng": ["Private room chat", "비공개 방 대화"],
+  "Chuyện bên hiên": ["Private conversation", "방 대화"],
+  "Đóng trò chuyện": ["Close chat", "대화 닫기"],
+  "Nhận tin nhắn trong phòng": ["Receive room messages", "방 메시지 받기"],
+  "Một lời chào nhẹ cũng đủ làm ngày ấm hơn.": ["No messages yet.", "아직 메시지가 없습니다."],
+  "Tin nhắn": ["Message", "메시지"],
+  "Gửi một lời an lành…": ["Write a message…", "메시지 쓰기…"],
+  "Gửi tin nhắn": ["Send message", "보내기"],
+  "Chat đã tắt trên thiết bị này.": ["Chat is muted on this device.", "이 기기의 대화가 꺼져 있습니다."],
+  "CÙNG HIỆN DIỆN": ["VISITORS", "방문객"],
+  "người ở đây": ["visitors here", "명 접속 중"],
+  "Cùng phòng": ["In room", "현재 방"],
+  ". Ẩn và chặn chỉ áp dụng với bạn trong phiên này.": [
+    ". Hiding and blocking apply to this visit.",
+    ". 숨기기와 차단은 이번 방문에만 적용됩니다."
+  ],
+  " (bạn)": [" (you)", " (나)"],
+  "Đang ngắm cảnh": ["Resting", "쉬는 중"],
+  "Đang dạo bước": ["Walking", "걷는 중"],
+  "Đang chạy": ["Running", "달리는 중"],
+  "Đang ngồi thiền": ["Meditating", "좌선 중"],
+  "Đang cầu nguyện": ["Praying", "기도 중"],
+  "Đang vẫy tay": ["Waving", "손 흔드는 중"],
+  "Chào {0}": ["Greet {0}", "{0}에게 인사"],
+  "Chắp tay chào mọi người": ["Greet with joined palms", "합장으로 인사"],
+  "NHỮNG BƯỚC CHÂN NHẸ": ["PLACES", "장소"],
+  "Chọn nơi để đi đến. Nhấn E cạnh chuông hoặc hồ sen để cùng thỉnh chuông, thả đèn với mọi người.": [
+    "Choose a place to walk there. Press E by the bell or pond to ring the bell or float a lantern.",
+    "장소를 선택해 걸어가세요. 종이나 연못 옆에서 E를 눌러 종을 치거나 등을 띄우세요."
+  ],
+  "108 hạt bồ đề": ["108 prayer beads", "108 염주"],
+  "/ 108 hạt đã lần": ["/ 108 beads", "/ 108알"],
+  "Mở chuỗi hạt": ["Open prayer beads", "염주 열기"],
+  "Đã ghé thăm": ["Visited", "방문함"],
+  "Chưa ghé thăm": ["Undiscovered", "미방문"],
+  "Hoạt động chung trong phòng": ["Shared room activity", "방 활동"],
+  "Khoảnh khắc cùng nhau": ["Shared moments", "함께한 순간"],
+  "Thỉnh chuông": ["Ring the bell", "종 치기"],
+  "Thả đèn hoa đăng": ["Float a lantern", "등 띄우기"],
+  "Bản đồ khu chùa": ["Temple map", "산사 지도"],
+  "Mở minimap": ["Open minimap", "미니맵 열기"],
+  "Thu bản đồ": ["Close map", "지도 접기"],
+  "Khu chùa": ["Temple map", "산사 지도"],
+  "BẮC ↑": ["NORTH ↑", "북 ↑"],
+  "Vị trí trong khu chùa": ["Your location", "현재 위치"],
+  "Đi đến Tượng Phật": ["Walk to the Buddha", "불상으로 이동"],
+  "Tượng Phật": ["Buddha statue", "불상"],
+  "Đi đến {0}": ["Walk to {0}", "{0}(으)로 이동"],
+  "Chạm địa điểm để tự đi đến · Chấm vàng là bạn": [
+    "Tap a place to walk there · the gold dot is you",
+    "장소를 눌러 이동 · 금색 점은 내 위치"
+  ],
+  "Cần di chuyển cảm ứng": ["Touch joystick", "터치 조이스틱"],
+  "DI CHUYỂN": ["MOVE", "이동"],
+  "Chạy cảm ứng": ["Toggle run", "달리기 전환"],
+  "Chạy": ["Run", "달리기"],
+  "Tương tác cảm ứng": ["Touch interaction", "터치 상호작용"],
+  "Tương tác": ["Interact", "상호작용"],
+  "Vườn đèn ước": ["Wish Lantern Garden", "소원등 정원"],
+  "Sân suy ngẫm": ["Reflection Courtyard", "사색의 마당"],
+  "Kết thúc cầu nguyện": ["Finish prayer", "기도 마치기"],
+  "Cầu nguyện": ["Pray", "기도하기"],
+  "Sẵn sàng": ["Ready", "준비 완료"],
+  "Khởi tạo WebGL": ["Starting WebGL", "WebGL 시작 중"],
+  "Dựng chùa và cảnh quan": ["Building the temple village", "산사 마을 준비 중"],
+  "Dựng nhân vật và vật liệu": ["Preparing characters and materials", "인물과 재질 준비 중"],
+  "Chuẩn bị shader trên GPU": ["Preparing GPU shaders", "GPU 셰이더 준비 중"],
+  "Đã vào phòng {0}.": ["Entered room {0}.", "{0} 방에 입장했습니다."],
+  "Chưa tải được lời nhắn.": ["Could not load messages.", "글을 불러오지 못했습니다."],
+  "Chờ hoàn tất lượt lễ, hoặc nhấn dừng.": [
+    "Wait for this bow to finish or press Stop.",
+    "절이 끝날 때까지 기다리거나 멈추기를 누르세요."
+  ],
+  "Lối này có vật cản. Hãy chọn khoảng sân trống.": [
+    "The path is blocked. Choose open ground.",
+    "길이 막혔습니다. 빈 곳을 선택하세요."
+  ],
+  "Chưa thể đến địa điểm này.": ["Travel unavailable.", "이동할 수 없습니다."],
+  "Hãy hoàn tất lượt lễ trước khi ngồi thiền.": [
+    "Finish the current bow before sitting.",
+    "절을 마친 뒤 앉으세요."
+  ],
+  "Bồ đoàn đã có người. Mời bạn chọn chỗ khác.": [
+    "That cushion is occupied. Choose another.",
+    "누군가 앉은 방석입니다. 다른 자리를 골라 주세요."
+  ],
+  "Chưa tìm được đường đến bồ đoàn này.": [
+    "No route to this cushion.",
+    "이 방석으로 가는 길을 찾지 못했습니다."
+  ],
+  "Đang bước nhẹ đến bồ đoàn…": ["Walking to the cushion…", "방석으로 이동 중…"],
+  "Chưa đồng bộ được vị trí. Hãy thử ngồi lại.": [
+    "Position did not sync. Try sitting again.",
+    "위치를 동기화하지 못했습니다. 다시 앉아 보세요."
+  ],
+  "Chỗ này vừa có người ngồi.": ["Someone just took this cushion.", "다른 방문객이 먼저 앉았습니다."],
+  "Thả lỏng đôi vai. Trở về với hơi thở.": [
+    "Relax your shoulders and return to the breath.",
+    "어깨에 힘을 빼고 호흡으로 돌아오세요."
+  ],
+  "Chưa thể đứng dậy.": ["Could not stand up yet.", "아직 일어날 수 없습니다."],
+  "Tiếp tục lễ sau lượt này.": ["Continue after the current bow.", "이번 절 뒤에도 계속합니다."],
+  "Sẽ dừng khi hoàn tất lượt lễ hiện tại.": [
+    "Stopping after the current bow.",
+    "이번 절을 마친 뒤 멈춥니다."
+  ],
+  "Chưa tạo được phòng.": ["Could not create room.", "방을 만들지 못했습니다."],
+  "Đến gần bồ đoàn để ngồi thiền, hoặc trước tượng Phật để cầu nguyện.": [
+    "Approach a cushion to meditate or the altar to pray.",
+    "좌선하려면 방석으로, 기도하려면 불단으로 오세요."
+  ],
+  "Chưa đồng bộ được vị trí.": ["Position has not synchronized.", "위치가 동기화되지 않았습니다."],
+  "Chưa thể thực hiện.": ["Action unavailable.", "지금은 실행할 수 없습니다."],
+  "Chưa thể tương tác.": ["Interaction unavailable.", "지금은 상호작용할 수 없습니다."]
+}

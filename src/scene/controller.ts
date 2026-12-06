@@ -1,15 +1,16 @@
 import * as THREE from 'three';
-import { groundHeight, walkable } from '../../shared/world';
+import { groundHeight, nearbyObstacles, walkable } from '../../shared/world';
+import { PAGODA, WORLD_BOUNDS } from '../../shared/village';
 
 export interface Point {
   x: number;
   z: number;
 }
 const GRID = 0.6,
-  MIN_X = -27,
-  MIN_Z = -21,
-  COLS = 91,
-  ROWS = 83;
+  MIN_X = WORLD_BOUNDS.minX + GRID,
+  MIN_Z = WORLD_BOUNDS.minZ + GRID,
+  COLS = Math.ceil((WORLD_BOUNDS.maxX - MIN_X) / GRID),
+  ROWS = Math.ceil((WORLD_BOUNDS.maxZ - MIN_Z) / GRID);
 const keyOf = (x: number, z: number) => z * COLS + x;
 const pointOf = (key: number): Point => ({
   x: MIN_X + (key % COLS) * GRID,
@@ -24,6 +25,31 @@ export function clearPath(a: Point, b: Point): boolean {
     if (!walkable(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t)) return false;
   }
   return true;
+}
+
+/** Shorten the boom where terrain, walls, trunks or furniture enter the player's line of sight. */
+export function cameraClearance(focus: THREE.Vector3, desired: THREE.Vector3) {
+  const length = focus.distanceTo(desired);
+  const samples = Math.ceil(length / 0.25);
+  for (let i = 1; i <= samples; i++) {
+    const t = i / samples;
+    const x = focus.x + (desired.x - focus.x) * t,
+      y = focus.y + (desired.y - focus.y) * t,
+      z = focus.z + (desired.z - focus.z) * t;
+    const ground = groundHeight(x, z);
+    if (
+      y < ground + 0.2 ||
+      nearbyObstacles(x, z).some(
+        (o) =>
+          y < ground + (o.height ?? 2.9) + 0.15 &&
+          Math.abs(x - o.x) < o.hx + 0.17 &&
+          Math.abs(z - o.z) < o.hz + 0.17,
+      )
+    ) {
+      return Math.max(0.04, (i - 1.2) / samples);
+    }
+  }
+  return 1;
 }
 
 function nearestNode(point: Point): number | null {
@@ -122,8 +148,11 @@ export function findPath(start: Point, end: Point): Point[] | null {
         i = 0;
       while (i < reversed.length) {
         let farthest = i;
-        for (let j = i + 1; j < reversed.length; j++) {
-          if (clearPath(anchor, reversed[j])) farthest = j;
+        for (let j = reversed.length - 1; j > i; j--) {
+          if (clearPath(anchor, reversed[j])) {
+            farthest = j;
+            break;
+          }
         }
         result.push(reversed[farthest]);
         anchor = reversed[farthest];
@@ -166,6 +195,8 @@ export class PlayerController {
   private navigationGoal: Point | null = null;
   private active = true;
   private moveInput = { x: 0, y: 0, run: false };
+  private velocityX = 0;
+  private velocityZ = 0;
   private waypoints: Point[] = [];
   private keys = new Set<string>();
   private yaw = 0.42;
@@ -180,6 +211,8 @@ export class PlayerController {
   private dragged = false;
   private pinchDistance = 0;
   private listeners: (() => void)[] = [];
+  private desiredFocus = new THREE.Vector3();
+  private desiredPosition = new THREE.Vector3();
 
   constructor(
     private camera: THREE.PerspectiveCamera,
@@ -336,6 +369,7 @@ export class PlayerController {
   clearControls(cancelNavigation = true) {
     this.keys.clear();
     this.moveInput = { x: 0, y: 0, run: false };
+    this.velocityX = this.velocityZ = 0;
     this.moving = false;
     this.running = false;
     if (cancelNavigation) {
@@ -350,6 +384,7 @@ export class PlayerController {
     if (!path) return false;
     this.target = { x, z };
     this.waypoints = path;
+    this.velocityX = this.velocityZ = 0;
     this.moveInput = { x: 0, y: 0, run: false };
     this.overview = false;
     if (!this.meditating) this.distance = Math.min(this.distance, 20);
@@ -357,6 +392,13 @@ export class PlayerController {
   }
 
   teleport(x: number, z: number, rotation = this.rotation) {
+    if (Math.hypot(x - this.x, z - this.z) > 8) {
+      const next = this.desiredFocus.set(x, groundHeight(x, z) + 0.9, z);
+      this.camera.position.sub(this.focus).add(next);
+      this.focus.copy(next);
+      this.distance = Math.hypot(x - PAGODA.x, z - PAGODA.z) < 15 ? 24 : 19;
+      this.overview = false;
+    }
     this.x = x;
     this.z = z;
     this.rotation = rotation;
@@ -368,9 +410,12 @@ export class PlayerController {
     // destination until another input/action cancels it, so a late correction
     // resumes the final metres instead of leaving the player short of the goal.
     const destination = this.navigationGoal;
-    this.x = x;
-    this.z = z;
-    this.rotation = rotation;
+    if (Math.hypot(x - this.x, z - this.z) > 8) this.teleport(x, z, rotation);
+    else {
+      this.x = x;
+      this.z = z;
+      this.rotation = rotation;
+    }
     if (destination) {
       const path = findPath({ x, z }, destination);
       this.waypoints = path || [];
@@ -397,7 +442,8 @@ export class PlayerController {
       const runningRequested = keyboardActive
         ? this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
         : this.moveInput.run;
-      const speed = (forward || side) && runningRequested ? 5.8 : 3.5;
+      let speed = (forward || side) && runningRequested ? 5.8 : 3.5;
+      const followingRoute = !!this.target && !forward && !side;
       if (forward || side) {
         this.target = null;
         this.waypoints = [];
@@ -437,10 +483,21 @@ export class PlayerController {
           this.activeTarget = null;
         }
       }
+      if (!followingRoute) {
+        const wantedX = dx * speed,
+          wantedZ = dz * speed;
+        const change = Math.hypot(wantedX - this.velocityX, wantedZ - this.velocityZ);
+        const response = change > 0 ? Math.min(1, ((forward || side ? 29 : 39) * dt) / change) : 1;
+        this.velocityX += (wantedX - this.velocityX) * response;
+        this.velocityZ += (wantedZ - this.velocityZ) * response;
+        dx = this.velocityX;
+        dz = this.velocityZ;
+        speed = 1;
+      }
       if (dx || dz) {
         const oldX = this.x,
           oldZ = this.z,
-          steps = Math.max(1, Math.ceil((dt * speed) / 0.08));
+          steps = Math.max(1, Math.ceil((dt * speed * Math.hypot(dx, dz)) / 0.08));
         for (let i = 0; i < steps; i++) {
           const sx = (dx * dt * speed) / steps,
             sz = (dz * dt * speed) / steps;
@@ -453,7 +510,9 @@ export class PlayerController {
           }
         }
         this.moving = Math.hypot(this.x - oldX, this.z - oldZ) > 0.0001;
-        this.running = this.moving && !!(forward || side) && runningRequested;
+        this.running =
+          this.moving &&
+          ((!!(forward || side) && runningRequested) || Math.hypot(this.velocityX, this.velocityZ) > 3.51);
         if (this.moving) {
           const desired = Math.atan2(dx, dz),
             difference = Math.atan2(Math.sin(desired - this.rotation), Math.cos(desired - this.rotation));
@@ -462,10 +521,12 @@ export class PlayerController {
       }
     } else if (!this.enabled) this.clearControls();
     const desiredFocus = this.overview
-      ? new THREE.Vector3(-4, 1.6, 0)
-      : new THREE.Vector3(
-          this.meditating ? this.x * 0.35 : this.x,
-          groundHeight(this.x, this.z) + (this.meditating ? 1.5 : 0.9),
+      ? this.desiredFocus.set(-4, 1.6, 0)
+      : this.desiredFocus.set(
+          this.x,
+          groundHeight(this.x, this.z) +
+            (this.meditating ? 1.5 : 0.9) +
+            2.5 * Math.max(0, 1 - Math.abs(Math.hypot(this.x - PAGODA.x, this.z - PAGODA.z) - 7) / 9),
           this.z - (this.meditating ? 3.2 : 0),
         );
     this.focus.lerp(desiredFocus, 1 - Math.exp(-dt * 3.5));
@@ -476,12 +537,16 @@ export class PlayerController {
         : 1;
     const effectiveDistance = this.distance * framing;
     const horizontal = Math.sin(this.polar) * effectiveDistance;
-    const desiredPosition = new THREE.Vector3(
+    const desiredPosition = this.desiredPosition.set(
       this.focus.x + Math.sin(this.yaw) * horizontal,
       this.focus.y + Math.cos(this.polar) * effectiveDistance,
       this.focus.z + Math.cos(this.yaw) * horizontal,
     );
     this.camera.position.lerp(desiredPosition, 1 - Math.exp(-dt * 5));
+    if (!this.overview) {
+      const clearance = cameraClearance(this.focus, this.camera.position);
+      if (clearance < 1) this.camera.position.lerp(this.focus, 1 - clearance);
+    }
     this.camera.lookAt(this.focus);
   }
 

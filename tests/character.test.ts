@@ -64,7 +64,21 @@ test('greeting and kneeling prayer align both palms in front of the chest', () =
 
 test('every animation stays finite, bow returns to standing, and wave raises one hand', () => {
   withAvatar((avatar) => {
-    for (const action of ['idle', 'walk', 'run', 'sit', 'greet', 'bow', 'pray', 'wave'] as Action[]) {
+    for (const action of [
+      'idle',
+      'walk',
+      'run',
+      'sit',
+      'greet',
+      'bow',
+      'pray',
+      'wave',
+      'rest',
+      'moktak',
+      'incense',
+      'dance-sway',
+      'dance-step',
+    ] as Action[]) {
       for (let frame = 0; frame < 300; frame++) {
         avatar.update(1 / 60, frame / 60, action, frame / 60);
         avatar.group.updateMatrixWorld(true);

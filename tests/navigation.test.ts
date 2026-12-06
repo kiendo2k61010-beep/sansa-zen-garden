@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { PerspectiveCamera } from 'three';
 import { clearPath, findPath, PlayerController, type Point } from '../src/scene/controller';
 import { OBSTACLES, SEATS, groundHeight, walkable } from '../shared/world';
+import { WORLD_BOUNDS } from '../shared/village';
 
 function verifyRoute(from: Point, to: Point) {
   const path = findPath(from, to);
@@ -39,7 +40,7 @@ test('invalid, blocked, and outside destinations are rejected', () => {
     { x: 0, z: -10 },
     { x: 16, z: -6 },
     { x: NaN, z: 3 },
-    { x: 29, z: 0 },
+    { x: WORLD_BOUNDS.maxX, z: 0 },
   ]) {
     assert.equal(findPath({ x: 0, z: 17 }, to), null);
   }
@@ -163,17 +164,23 @@ test('Shift runs at 5.8 m/s and releasing Shift restores 3.5 m/s without diagona
     key(events, 'keydown', 'KeyD');
     key(events, 'keydown', 'ShiftLeft');
     const start = { x: controller.x, z: controller.z };
+    controller.update(0.05);
+    const initialStep = Math.hypot(controller.x - start.x, controller.z - start.z);
+    assert.ok(initialStep > 0 && initialStep < 0.29, 'accelerates into the diagonal run');
+    for (let frame = 0; frame < 10; frame++) controller.update(0.05);
+    const cruising = { x: controller.x, z: controller.z };
     for (let frame = 0; frame < 20; frame++) controller.update(0.05);
-    assert.ok(Math.abs(Math.hypot(controller.x - start.x, controller.z - start.z) - 5.8) < 1e-8);
+    assert.ok(Math.abs(Math.hypot(controller.x - cruising.x, controller.z - cruising.z) - 5.8) < 1e-8);
     assert.equal(controller.running, true);
     key(events, 'keyup', 'ShiftLeft');
+    for (let i = 0; i < 4; i++) controller.update(0.05);
     const next = { x: controller.x, z: controller.z };
     controller.update(0.05);
     assert.ok(Math.abs(Math.hypot(controller.x - next.x, controller.z - next.z) - 0.175) < 1e-8);
     assert.equal(controller.running, false);
     key(events, 'keyup', 'KeyW');
     key(events, 'keyup', 'KeyD');
-    controller.update(0.05);
+    for (let i = 0; i < 4; i++) controller.update(0.05);
     assert.equal(controller.moving, false);
   });
 });
@@ -184,14 +191,24 @@ test('analog joystick retains magnitude, normalizes oversized input, and stops o
     controller.setMoveInput(0.5, 0);
     assert.equal(controller.navigating, false);
     controller.update(0.05);
-    assert.ok(Math.abs(Math.hypot(controller.x, controller.z - 17) - 0.0875) < 1e-8);
+    assert.ok(Math.hypot(controller.x, controller.z - 17) < 0.0875);
+    const half = { x: controller.x, z: controller.z };
+    controller.update(0.05);
+    assert.ok(Math.abs(Math.hypot(controller.x - half.x, controller.z - half.z) - 0.0875) < 1e-8);
     controller.teleport(0, 17);
     controller.setMoveInput(100, 100, true);
     controller.update(0.05);
-    assert.ok(Math.abs(Math.hypot(controller.x, controller.z - 17) - 0.29) < 1e-8);
+    const acceleration = Math.hypot(controller.x, controller.z - 17);
+    assert.ok(acceleration > 0 && acceleration < 0.29);
+    for (let i = 0; i < 4; i++) controller.update(0.05);
+    const full = { x: controller.x, z: controller.z };
+    controller.update(0.05);
+    assert.ok(Math.abs(Math.hypot(controller.x - full.x, controller.z - full.z) - 0.29) < 1e-8);
     assert.equal(controller.running, true);
     controller.setMoveInput(0, 0);
     controller.update(0.05);
+    assert.equal(controller.moving, true, 'coasts briefly on release');
+    for (let i = 0; i < 4; i++) controller.update(0.05);
     assert.equal(controller.moving, false);
     assert.equal(controller.running, false);
     controller.setMoveInput(NaN, Infinity, true);
@@ -270,7 +287,8 @@ test('prediction pause preserves navigation and held keys while the camera keeps
     assert.deepEqual({ x: controller.x, z: controller.z }, { x: 0, z: 17 });
     assert.equal(controller.moving, false);
     controller.update(0.05, true);
-    assert.ok(Math.abs(Math.hypot(controller.x, controller.z - 17) - 0.29) < 1e-8);
+    const resumedStep = Math.hypot(controller.x, controller.z - 17);
+    assert.ok(resumedStep > 0 && resumedStep < 0.29);
     assert.equal(controller.running, true, 'held movement and Shift survive the prediction pause');
     key(events, 'keyup', 'KeyW');
     key(events, 'keyup', 'ShiftLeft');

@@ -385,8 +385,9 @@ test('chat is room scoped, sanitized, capped, rate limited and retained only for
   const sender = await client();
   const receiver = await client();
   const outsider = await client();
-  await join(sender, { name: '<b>Sen</b>\u0000' });
-  await join(receiver);
+  const privateRoom = await emit(sender, 'create-room', {room:'tea',instance:0,region:'apac',visibility:'private'});
+  await join(sender, { ...privateRoom.room, name: '<b>Sen</b>\u0000' });
+  await join(receiver, privateRoom.room);
   await join(outsider, { room: 'truc-lam' });
   let leaked = 0;
   outsider.on('chat', () => leaked++);
@@ -512,7 +513,7 @@ test('20 independent socket clients synchronize without duplicates and room even
   assert.equal(switched.snapshot?.players.length, 1);
   const original = await snapshotWhere(sockets[0], (snapshot) => snapshot.players.length === 19);
   assert.ok(!original.players.some((player) => player.id === sockets[19].id));
-  assert.equal((await emit(sockets[0], 'chat:send', { text: 'Bình an cùng mọi người' })).ok, true);
+  assert.equal((await emit(sockets[0], 'chat:send', { text: 'Bình an cùng mọi người' })).ok, false);
   assert.equal((await emit(sockets[19], 'chat:history', {})).messages?.length, 0);
   assert.equal((await fetch(`${url}/api/health`).then((response) => response.json())).connections, 20);
 });

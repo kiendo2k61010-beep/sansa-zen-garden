@@ -1,0 +1,135 @@
+.ritual-section,
+.ritual-mixer {
+  display: grid;
+  gap: 12px;
+  margin-block: 16px;
+}
+.ritual-section h3 {
+  font-family: var(--serif, Georgia, serif);
+  font-weight: 550;
+  font-size: 19px;
+  margin: 8px 0 0;
+}
+.ritual-section p,
+.ritual-section small {
+  color: #655f51;
+  font-size: 12px;
+  margin: 0;
+  line-height: 1.5;
+}
+.ritual-section > label,
+.ritual-section form label {
+  display: grid;
+  gap: 5px;
+}
+.ritual-section select,
+.ritual-section input:not([type='checkbox']),
+.ritual-section button {
+  max-width: 100%;
+}
+.ritual-section form,
+.ritual-section form label {
+  display: grid;
+  gap: 8px;
+}
+.ritual-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.ritual-options button,
+.ritual-track button {
+  color: inherit;
+  background: transparent;
+  border: 1px solid #c6bda8;
+  border-radius: 7px;
+  padding: 0.5em 0.75em;
+  cursor: pointer;
+}
+.ritual-options button[aria-pressed='true'],
+.ritual-track button[aria-pressed='true'] {
+  color: #fffdf5;
+  background: #53634c;
+  border-color: #53634c;
+}
+.ritual-options button:disabled {
+  opacity: 0.55;
+}
+.ritual-section label.ritual-check,
+.ritual-mixer label.ritual-check,
+.panel-beads label.ritual-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.ritual-check input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: #647756;
+}
+.ritual-track {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) 3rem;
+  align-items: center;
+  gap: 8px;
+}
+.ritual-track button {
+  padding: 5px;
+  display: grid;
+  place-items: center;
+}
+.ritual-track label {
+  display: grid;
+  gap: 1px;
+}
+.ritual-track input[type='range'] {
+  width: 100%;
+  margin: 0;
+  accent-color: #647756;
+}
+.ritual-track output,
+.ritual-clock output {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  text-align: right;
+}
+.ritual-stat {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px;
+  margin: 0;
+  font-size: 13px;
+}
+.ritual-stat dd {
+  margin: 0;
+}
+.ritual-clock {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding-block: 9px;
+  border-block: 1px solid #d8ceba;
+}
+.ritual-clock span {
+  flex: 1;
+  font-size: 12px;
+}
+.ritual-clock strong {
+  display: block;
+}
+.ritual-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.ritual-table th,
+.ritual-table td {
+  padding: 6px 2px;
+  text-align: right;
+  border-bottom: 1px solid #d8ceba;
+}
+.ritual-table th:first-child {
+  font-weight: 500;
+  text-align: left;
+}

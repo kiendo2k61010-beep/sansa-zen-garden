@@ -164,20 +164,20 @@ export function createCharacter(name: string, color: string, avatar: AvatarStyle
     upper.name = sign < 0 ? 'left-shoulder' : 'right-shoulder';
     upper.position.set(sign * 0.3, 0.53, 0);
     torso.add(upper);
-    const sleeve = mesh(new THREE.CylinderGeometry(0.125, 0.14, 0.29, 16), robe, upper, sign * 0.012, -0.115, 0);
+    const sleeve = mesh(
+      new THREE.CylinderGeometry(0.125, 0.14, 0.29, 16),
+      robe,
+      upper,
+      sign * 0.012,
+      -0.115,
+      0,
+    );
     sleeve.rotation.z = sign * 0.08;
     const lower = new THREE.Group();
     lower.name = sign < 0 ? 'left-elbow' : 'right-elbow';
     lower.position.y = -ARM;
     upper.add(lower);
-    mesh(
-      new THREE.CylinderGeometry(0.095, 0.085, 0.19, 14),
-      robeLight,
-      lower,
-      0,
-      -0.075,
-      0,
-    );
+    mesh(new THREE.CylinderGeometry(0.095, 0.085, 0.19, 14), robeLight, lower, 0, -0.075, 0);
     const hand = new THREE.Group();
     hand.name = sign < 0 ? 'left-hand' : 'right-hand';
     hand.position.y = -FOREARM;
@@ -250,6 +250,20 @@ export function createCharacter(name: string, color: string, avatar: AvatarStyle
     }
   }
   batchBone(group);
+  const moktak = new THREE.Group(),
+    striker = new THREE.Group(),
+    incense = new THREE.Group();
+  arms[0].hand!.add(moktak);
+  arms[1].hand!.add(striker, incense);
+  sphere(moktak, sandalMaterial, 0, 0.045, 0.03, 0.135, 0.095, 0.1);
+  const slit = sphere(moktak, eyeMaterial, 0, 0.124, 0.045, 0.085, 0.009, 0.026);
+  slit.rotation.z = 0.15;
+  cylinder(striker, robeShadow, 0, 0.1, 0, 0.016, 0.27);
+  sphere(striker, sandalMaterial, 0, 0.24, 0, 0.041, 0.046, 0.041);
+  cylinder(incense, sandalMaterial, 0, 0.22, 0, 0.009, 0.46);
+  const ember = new THREE.MeshBasicMaterial({ color: '#ec864a' });
+  cylinder(incense, ember, 0, 0.455, 0, 0.009, 0.023);
+  moktak.visible = striker.visible = incense.visible = false;
   const nameCanvas = document.createElement('canvas');
   nameCanvas.width = 512;
   nameCanvas.height = 96;
@@ -354,6 +368,10 @@ export function createCharacter(name: string, color: string, avatar: AvatarStyle
     let height = 0.53 + breathe + (moving ? Math.abs(Math.sin(phase)) * (running ? 0.045 : 0.018) : 0);
     let torsoPitch = running ? 0.13 : moving ? 0.025 : 0,
       headPitch = running ? -0.08 : 0;
+    const dancing = action === 'dance-sway' || action === 'dance-step';
+    const rhythm = Math.sin(actionElapsed * (action === 'dance-step' ? 5.4 : 3.15));
+    moktak.visible = striker.visible = action === 'moktak';
+    incense.visible = action === 'incense' && actionElapsed > 0.3 && actionElapsed < 3.35;
     let skirtY = 1,
       skirtXZ = 1;
     let legX = [-stride * (running ? 0.8 : 0.46), stride * (running ? 0.8 : 0.46)];
@@ -364,7 +382,19 @@ export function createCharacter(name: string, color: string, avatar: AvatarStyle
       prayer = 0,
       prostrate = 0,
       closedEyes = false;
-    if (action === 'sit') {
+    if (dancing) {
+      const step = action === 'dance-step' ? 0.32 : 0.11;
+      legX = [rhythm * step, -rhythm * step];
+      kneeX = [Math.max(0, -rhythm) * step, Math.max(0, rhythm) * step];
+      height += Math.abs(rhythm) * 0.035;
+      headPitch = 0.045 * Math.cos(actionElapsed * 3.15);
+    } else if (action === 'rest') {
+      closedEyes = true;
+      headPitch = 0.07;
+    } else if (action === 'incense') {
+      torsoPitch = 0.12 + 0.48 * Math.sin(Math.PI * Math.min(1, actionElapsed / 4));
+      headPitch = 0.14;
+    } else if (action === 'sit') {
       // Engine places the root 0.15 m above the floor, on the cushion.
       height = 0.23 + breathe;
       torsoPitch = -0.01;
@@ -407,7 +437,11 @@ export function createCharacter(name: string, color: string, avatar: AvatarStyle
     }
     pelvis.position.y = mix(pelvis.position.y, height, alpha);
     torso.rotation.x = mix(torso.rotation.x, torsoPitch, alpha);
-    torso.rotation.z = mix(torso.rotation.z, moving ? stride * 0.019 : Math.sin(time * 0.8) * 0.005, alpha);
+    torso.rotation.z = mix(
+      torso.rotation.z,
+      dancing ? rhythm * 0.12 : moving ? stride * 0.019 : Math.sin(time * 0.8) * 0.005,
+      alpha,
+    );
     head.rotation.x = mix(head.rotation.x, headPitch, alpha);
     skirt.scale.set(
       mix(skirt.scale.x, skirtXZ, alpha),
@@ -418,15 +452,25 @@ export function createCharacter(name: string, color: string, avatar: AvatarStyle
     for (let i = 0; i < 2; i++) {
       const sign = i === 0 ? -1 : 1,
         swing = stride * sign;
-      wrist.set(
-        sign * 0.35,
-        0.065 + (running ? 0.15 : 0),
-        moving ? swing * (running ? 0.23 : 0.14) : 0.018,
-      );
+      wrist.set(sign * 0.35, 0.065 + (running ? 0.15 : 0), moving ? swing * (running ? 0.23 : 0.14) : 0.018);
       elbowHint.set(sign * 0.36, 0.24, -0.07);
       handOrientation.setFromEuler(poseEuler.set(0, 0, sign * -0.05));
-      if (action === 'sit') {
-        wrist.set(sign * 0.095, 0.20, 0.245);
+      if (action === 'moktak') {
+        const lift = Math.min(actionElapsed / 0.15, 1) * (1 - ease((actionElapsed - 0.17) / 0.18));
+        wrist.set(i ? 0.065 : -0.08, i ? 0.32 + lift * 0.24 : 0.21, 0.28);
+        handOrientation.setFromEuler(poseEuler.set(-0.4, 0, i ? 1.95 : 0));
+      } else if (action === 'incense') {
+        const raise = ease(actionElapsed / 1.2),
+          place = ease((actionElapsed - 2) / 1.35);
+        wrist.set(sign * 0.055, 0.17 + raise * 0.36 - place * 0.31, 0.23 + place * 0.17);
+        handOrientation.setFromEuler(poseEuler.set(-torsoPitch, 0, 0));
+      } else if (dancing) {
+        wrist.set(sign * (0.42 + rhythm * sign * 0.085), 0.38 + rhythm * sign * 0.17, 0.2);
+      } else if (action === 'rest') {
+        wrist.set(sign * 0.09, 0.19, 0.24);
+        handOrientation.setFromEuler(poseEuler.set(-1.2, 0, sign * 0.7));
+      } else if (action === 'sit') {
+        wrist.set(sign * 0.095, 0.2, 0.245);
         elbowHint.set(sign * 0.35, 0.16, 0.11);
         handOrientation.setFromEuler(poseEuler.set(-Math.PI / 2, 0, sign * 0.9));
       } else if (prayer > 0 || prostrate > 0) {

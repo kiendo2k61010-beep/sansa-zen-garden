@@ -1,9 +1,10 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createEnvironment, type Environment } from '../src/scene/environment';
+import { createEnvironment, getRecordHit, type Environment } from '../src/scene/environment';
 import { SEATS, OBSTACLES, INTERACTION_POINTS, groundHeight, walkable } from '../shared/world';
-import { findPath, clearPath } from '../src/scene/controller';
+import { findPath, clearPath, cameraClearance } from '../src/scene/controller';
+import { PAGODA, LOTUS_LAKE, OUTER_LANDMARKS, recordSlot } from '../shared/village';
 
 let environment: Environment;
 before(() => {
@@ -12,9 +13,70 @@ before(() => {
 });
 after(() => environment.dispose());
 
+test('the full pagoda circuit, lake bridge and raised northern destinations match walkable geometry', () => {
+  let previous = { x: PAGODA.x, z: PAGODA.z + PAGODA.radius };
+  for (let i = 1; i <= 96; i++) {
+    const theta = (i * Math.PI) / 48,
+      point = {
+        x: PAGODA.x + Math.sin(theta) * PAGODA.radius,
+        z: PAGODA.z + Math.cos(theta) * PAGODA.radius,
+      };
+    assert.ok(clearPath(previous, point));
+    previous = point;
+  }
+  const grounds = environment.pickables.filter((o) => o.userData.ground);
+  for (const p of [
+    ...OUTER_LANDMARKS,
+    ...[-6.4, -4, -2, 0, 2, 4, 6.4].map((dz) => ({ x: LOTUS_LAKE.x, z: LOTUS_LAKE.z + dz })),
+  ]) {
+    const ray = new THREE.Raycaster(new THREE.Vector3(p.x, 15, p.z), new THREE.Vector3(0, -1, 0));
+    const hit = ray.intersectObjects(grounds)[0];
+    assert.ok(hit && Math.abs(hit.point.y - groundHeight(p.x, p.z)) < 0.03);
+  }
+  assert.equal(walkable(LOTUS_LAKE.x + 3, LOTUS_LAKE.z), false);
+  assert.equal(walkable(LOTUS_LAKE.x, LOTUS_LAKE.z), true);
+  const focus = new THREE.Vector3(45, 2.7, -31),
+    desired = new THREE.Vector3(45, 5, -41);
+  assert.ok(cameraClearance(focus, desired) < 0.6);
+  assert.equal(cameraClearance(focus, new THREE.Vector3(45, 5, -28)), 1);
+});
+test('raycast slots remain selectable and storage updates reuse existing lantern and tile instances', () => {
+  for (const kind of ['wish', 'reflection'] as const) {
+    const slot = 9,
+      p = recordSlot(kind, slot);
+    const click = new THREE.Raycaster(new THREE.Vector3(p.x, p.y + 2, p.z), new THREE.Vector3(0, -1, 0));
+    const sockets = environment.group.getObjectByName(kind + '-sockets') as THREE.InstancedMesh;
+    assert.deepEqual(getRecordHit(click.intersectObject(sockets)[0]), { kind, slot });
+    const mesh = environment.group.getObjectByName(
+      kind + (kind === 'wish' ? '-lanterns' : '-plaques'),
+    ) as THREE.InstancedMesh;
+    const matrix = new THREE.Matrix4();
+    mesh.getMatrixAt(slot, matrix);
+    assert.equal(matrix.determinant(), 0);
+    environment.setRecords([
+      {
+        id: 'r',
+        text: 'Hoa sen',
+        kind,
+        slot,
+        color: 'rose',
+        form: kind === 'wish' ? 'lantern' : 'tile',
+        owned: true,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ]);
+    mesh.getMatrixAt(slot, matrix);
+    assert.ok(matrix.determinant() > 0);
+    environment.setRecords([]);
+    mesh.getMatrixAt(slot, matrix);
+    assert.equal(matrix.determinant(), 0);
+  }
+});
+
 test('every server cushion has exactly one correctly positioned raycast mesh', () => {
   const seats = environment.pickables.filter((o) => o.userData.seatId);
-  assert.equal(seats.length, 12);
+  assert.equal(seats.length, 16);
   assert.equal(new Set(seats.map((o) => o.userData.seatId)).size, SEATS.length);
   for (const seat of SEATS) {
     const visual = seats.find((o) => o.userData.seatId === seat.id);
@@ -133,8 +195,13 @@ test('scene batches decorative geometry and disposes each active GPU resource on
       if (o instanceof THREE.InstancedMesh) instances += o.count;
     }
   });
-  // Two additional destinations and near/far foliage remain under a bounded scene budget.
-  assert.ok(meshes <= 128, `Unexpected decorative draw-call growth: ${meshes}`);
+  // Retain the old temple budget. Each of the eleven new destinations uses a local static batch.
+  let outerMeshes = 0;
+  local.group.getObjectByName('mountain-village')!.traverse((o) => {
+    if (o instanceof THREE.Mesh) outerMeshes++;
+  });
+  assert.ok(meshes - outerMeshes <= 128, `Unexpected core mesh growth: ${meshes - outerMeshes}`);
+  assert.ok(outerMeshes <= 38, `Unexpected outer village mesh growth: ${outerMeshes}`);
   assert.ok(instances > 1000, 'Trees and grass should be batched rather than individual meshes');
   geometries.forEach((g) => g.addEventListener('dispose', () => disposedGeometry++));
   materials.forEach((m) => m.addEventListener('dispose', () => disposedMaterial++));

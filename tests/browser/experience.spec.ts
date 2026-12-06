@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import type { Snapshot } from '../../shared/world';
+import type { Player } from '../../shared/world';
 
 async function state(page: Page) {
   return page.evaluate(async () => {
@@ -8,29 +8,13 @@ async function state(page: Page) {
   });
 }
 function listen(page: Page) {
-  let latest: Snapshot | null = null;
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error' && !m.text().includes('net::ERR_')) errors.push(m.text());
   });
-  page.on('websocket', (ws) =>
-    ws.on('framereceived', ({ payload }) => {
-      const text = payload.toString();
-      if (text.startsWith('42')) {
-        try {
-          const [event, data] = JSON.parse(text.slice(2));
-          if (event === 'snapshot') latest = data;
-        } catch {
-          /* other Socket.IO control frames */
-        }
-      }
-    }),
-  );
   return {
-    get latest() {
-      return latest;
-    },
+    players: async (): Promise<Player[]> => (await state(page)).players,
     errors,
   };
 }
@@ -50,26 +34,28 @@ test('two browser tabs share motion, gestures, occupied seats, disconnect and re
   await secondPage.getByRole('button', { name: 'Bước vào sân chùa', exact: true }).click();
   await expect(page.locator('.room-count')).toHaveText('2 / 24');
   await expect(secondPage.locator('.room-count')).toHaveText('2 / 24');
-  await expect.poll(() => second.latest?.players.length).toBe(2);
+  await expect.poll(async () => (await second.players()).length).toBe(2);
+  await page.bringToFront();
   const origin = await state(page);
   await page.keyboard.down('ArrowUp');
-  await page.waitForTimeout(1000);
-  await page.keyboard.up('ArrowUp');
-  const moved = await state(page);
-  expect(Math.hypot(moved.x - origin.x, moved.z - origin.z)).toBeGreaterThan(1);
+  try {
+    await expect.poll(async () => (await state(page)).z, { timeout: 8000 }).toBeLessThan(origin.z - 1.1);
+  } finally {
+    await page.keyboard.up('ArrowUp');
+  }
   await expect
-    .poll(() => second.latest?.players.find((p) => p.name === 'Mây kiểm thử')?.z)
+    .poll(async () => (await second.players()).find((p) => p.name === 'Mây kiểm thử')?.z)
     .toBeLessThan(origin.z - 1);
   await page.getByRole('button', { name: 'Chắp tay', exact: true }).click();
   await expect
-    .poll(() => second.latest?.players.find((p) => p.name === 'Mây kiểm thử')?.action)
+    .poll(async () => (await second.players()).find((p) => p.name === 'Mây kiểm thử')?.action)
     .toBe('greet');
   await expect(secondPage.locator('.toast')).toContainText('Mây kiểm thử chắp tay chào bạn.');
   await page.waitForTimeout(2300);
   await page.getByRole('button', { name: 'Ngồi thiền', exact: true }).click();
   await expect.poll(async () => (await state(page)).seated, { timeout: 20000 }).toBeTruthy();
   const occupied = (await state(page)).seated;
-  await expect.poll(() => Object.keys(second.latest?.seats || {})).toContain(occupied);
+  await expect.poll(async () => (await second.players()).map((p) => p.seatId)).toContain(occupied);
   await page.waitForTimeout(1800);
   await page.screenshot({ path: 'artifacts/desktop-meditation.png' });
   // Force one genuine server correction at the second player's seat boundary.
@@ -90,9 +76,11 @@ test('two browser tabs share motion, gestures, occupied seats, disconnect and re
   await secondPage.screenshot({ path: 'artifacts/two-players.png' });
   await page.getByRole('button', { name: 'Đứng dậy', exact: true }).last().click();
   await expect.poll(async () => (await state(page)).seated).toBeNull();
-  await expect.poll(() => second.latest?.seats[occupied]).toBeUndefined();
+  await expect.poll(async () => (await second.players()).map((p) => p.seatId)).not.toContain(occupied);
   await page.getByRole('button', { name: 'Lễ Phật', exact: true }).click();
-  await expect.poll(() => second.latest?.players.find((p) => p.name === 'Mây kiểm thử')?.action).toBe('bow');
+  await expect
+    .poll(async () => (await second.players()).find((p) => p.name === 'Mây kiểm thử')?.action)
+    .toBe('bow');
   await page.waitForTimeout(800);
   await page.getByRole('button', { name: 'Dừng lễ', exact: true }).click();
   expect((await state(page)).bows).toBe(0);
@@ -117,6 +105,7 @@ test('108 beads, audio, identity, room URL and camera controls work through UI',
   await page.getByRole('button', { name: 'Bước vào sân chùa', exact: true }).click();
   await expect(page.locator('.room-count')).toHaveText('1 / 24');
   await page.getByRole('button', { name: 'Chuỗi hạt', exact: true }).click();
+  await page.getByLabel('Tiếp tục sang vòng mới').uncheck();
   for (let i = 0; i < 108; i++) await page.getByRole('button', { name: 'Lần một hạt', exact: true }).click();
   await expect(page.locator('.bead-number strong')).toHaveText('108');
   await expect(page.getByRole('button', { name: 'Lần một hạt', exact: true })).toBeDisabled();
@@ -145,7 +134,7 @@ test('108 beads, audio, identity, room URL and camera controls work through UI',
   await page.getByRole('button', { name: 'Màu áo #668d91' }).click();
   await page.getByRole('button', { name: 'Lưu thay đổi' }).click();
   await expect.poll(async () => (await state(page)).name).toBe('Sen bình yên');
-  await expect.poll(() => audit.latest?.players[0].color).toBe('#668d91');
+  await expect.poll(async () => (await audit.players())[0]?.color).toBe('#668d91');
   await page.getByRole('button', { name: 'Chọn phòng' }).click();
   await page.getByPlaceholder('Ví dụ: sen-hong').fill('phong-moi');
   await page.getByLabel('Nhánh phòng').fill('3');
