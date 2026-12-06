@@ -5,6 +5,9 @@ import { resolve } from 'node:path';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { Server, type Socket } from 'socket.io';
+import { RecordStore, RecordError, digest, unavailable } from './records.ts';
+import { incenseQueue } from './incense.ts';
+import { LANDMARKS } from '../shared/world.ts';
 import {
   BOW_DURATION,
   ROOM_CAPACITY,
@@ -30,11 +33,15 @@ interface RoomState {
   players: Map<string, Player>;
   seats: Map<string, string>;
   visibility: 'public' | 'private';
-  invite?: string;
+  inviteHash?: string;
   messages: ChatMessage[];
   events: WorldEvent[];
   worldAt: Partial<Record<WorldInteractionKind, number>>;
   createdAt: number;
+  dirty?: boolean;
+  lastBroadcast?: number;
+  wirePlayers?: Map<string, Player>;
+  keyframeAt?: number;
 }
 interface RateWindow {
   started: number;
@@ -48,6 +55,7 @@ interface Member {
   movementCredit: number;
   lastChatAt: number;
   worldAt: Partial<Record<WorldInteractionKind, number>>;
+  delta?: boolean;
 }
 interface TempleOptions {
   capacity?: number;
@@ -56,10 +64,24 @@ interface TempleOptions {
   maxConnections?: number;
   allowedOrigins?: string[];
   production?: boolean;
+  recordsUrl?: string | null;
+  recordsToken?: string;
+  moderatorToken?: string;
 }
 type Reply = ((ack: Ack) => void) | undefined;
 const DEFAULT_ROOMS = ['an-nhien', 'truc-lam', 'tinh-tam'];
-const ACTIONS = new Set<Action>(['idle', 'walk', 'run', 'sit', 'greet', 'bow', 'pray', 'wave']);
+const GESTURES = new Set<Action>([
+  'greet',
+  'bow',
+  'pray',
+  'wave',
+  'moktak',
+  'incense',
+  'rest',
+  'dance-step',
+  'dance-sway',
+]);
+const ACTIONS = new Set<Action>(['idle', 'walk', 'run', 'sit', ...GESTURES]);
 const AVATARS = new Set<AvatarStyle>(['dck', 'lotus', 'sage']);
 const WORLD_DURATION = { bell: 8000, lantern: 60000 } as const;
 const WORLD_ROOM_COOLDOWN = { bell: 2500, lantern: 800 } as const;
@@ -87,14 +109,8 @@ const validSpec = (data: Record<string, unknown> | null): data is Record<string,
   (data.instance as number) >= 0 &&
   (data.instance as number) <= 999;
 const inviteMatches = (actual: string | undefined, supplied: unknown) => {
-  if (
-    !actual ||
-    typeof supplied !== 'string' ||
-    !/^[a-zA-Z0-9_-]+$/.test(supplied) ||
-    actual.length !== supplied.length
-  )
-    return false;
-  return timingSafeEqual(Buffer.from(actual), Buffer.from(supplied));
+  if (!actual || typeof supplied !== 'string' || !/^[a-zA-Z0-9_-]{32}$/.test(supplied)) return false;
+  return timingSafeEqual(Buffer.from(actual), Buffer.from(digest(supplied)));
 };
 const sweptWalkable = (from: Pose, x: number, z: number) => {
   const count = Math.max(1, Math.ceil(Math.hypot(x - from.x, z - from.z) / 0.15));
@@ -105,8 +121,15 @@ const sweptWalkable = (from: Pose, x: number, z: number) => {
 
 /** In-memory, server-authoritative room and seat state. Region is a namespace, not geo routing. */
 export function createTempleServer(options: TempleOptions = {}) {
-  const capacity = options.capacity ?? ROOM_CAPACITY;
+  const capacity = Math.min(
+    100,
+    Math.max(1, Math.floor(options.capacity ?? (Number(process.env.ROOM_CAPACITY) || ROOM_CAPACITY))),
+  );
   const production = options.production ?? process.env.NODE_ENV === 'production';
+  const url = options.recordsUrl === undefined ? (production ? null : 'file::memory:') : options.recordsUrl;
+  const records = url ? new RecordStore(url, options.recordsToken) : null;
+  const moderator = options.moderatorToken ?? process.env.RECORDS_MODERATOR_TOKEN;
+  const privateInvites = new Map<string, string>();
   const allowedOrigins = new Set(
     options.allowedOrigins ??
       [process.env.PUBLIC_ORIGIN, ...(process.env.ALLOWED_ORIGINS || '').split(',')]
@@ -152,6 +175,8 @@ export function createTempleServer(options: TempleOptions = {}) {
   const rooms = new Map<string, RoomState>();
   const members = new Map<string, Member>();
   const sessions = new Map<string, string>();
+  const resumes = new Map<string, { key: string; x: number; z: number; rotation: number; at: number }>();
+  const incense = incenseQueue(io, (key, id) => rooms.get(key)?.players.get(id));
   const info = (room: RoomState): RoomInfo => ({
     ...room.spec,
     key: roomKey(room.spec),
@@ -178,9 +203,40 @@ export function createTempleServer(options: TempleOptions = {}) {
     return room.events;
   };
   const broadcast = (room: RoomState) => {
-    // Build the immutable room payload once; only the recipient ID differs.
+    room.dirty = false;
+    room.lastBroadcast = Date.now();
     const state = snapshot(room, '');
-    for (const id of room.players.keys()) io.to(id).emit('snapshot', { ...state, selfId: id });
+    const key = roomKey(room.spec);
+    const previous = room.wirePlayers ?? new Map<string, Player>();
+    const keyframe = !room.keyframeAt || state.serverTime - room.keyframeAt >= 5000;
+    if (keyframe) {
+      room.keyframeAt = state.serverTime;
+      io.to('delta:' + key).emit('snapshot:full', state);
+    } else {
+      const changed: Player[] = [];
+      const motion: [string, number, number, number][] = [];
+      for (const p of state.players) {
+        const old = previous.get(p.id);
+        if (
+          !old ||
+          p.action !== old.action ||
+          p.actionAt !== old.actionAt ||
+          p.seatId !== old.seatId ||
+          p.name !== old.name ||
+          p.color !== old.color ||
+          p.avatar !== old.avatar
+        )
+          changed.push(p);
+        else if (p.x !== old.x || p.z !== old.z || p.rotation !== old.rotation)
+          motion.push([p.id, p.x, p.z, p.rotation]);
+      }
+      const removed = [...previous.keys()].filter((id) => !room.players.has(id));
+      if (changed.length || removed.length || motion.length)
+        io.to('delta:' + key).emit('snapshot:delta', { ...state, players: changed, removed, motion });
+    }
+    room.wirePlayers = new Map(state.players.map((p) => [p.id, p]));
+    for (const id of room.players.keys())
+      if (!members.get(id)?.delta) io.to(id).emit('snapshot', { ...state, selfId: id });
   };
   const getRoom = (socket: Socket) => {
     const key = members.get(socket.id)?.key;
@@ -211,9 +267,11 @@ export function createTempleServer(options: TempleOptions = {}) {
     const room = getRoom(socket);
     if (!member || !room) return;
     const player = room.players.get(socket.id);
+    incense.cancel(member.key!, socket.id);
     if (player) releaseSeat(room, player);
     room.players.delete(socket.id);
     void socket.leave(member.key!);
+    void socket.leave('delta:' + member.key!);
     if (player) io.to(member.key!).emit('presence', { id: player.id, name: player.name, kind: 'leave' });
     member.key = null;
     if (room.players.size === 0 && room.visibility === 'public') rooms.delete(roomKey(room.spec));
@@ -231,6 +289,7 @@ export function createTempleServer(options: TempleOptions = {}) {
       uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
       memoryMB: Math.round(process.memoryUsage().rss / 1024 / 1024),
       capacityPerRoom: capacity,
+      sharedRecords: records ? 'ready' : 'unconfigured',
       maxConnections,
       counters: { ...counters },
     });
@@ -250,6 +309,43 @@ export function createTempleServer(options: TempleOptions = {}) {
       if (room.spec.region === region && room.visibility === 'public')
         list.set(roomKey(room.spec), info(room));
     res.set('Cache-Control', 'no-store').json([...list.values()]);
+  });
+  app.post('/api/moderation', express.json({ limit: '1kb' }), async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!moderator || moderator.length < 32 || !records) {
+      res.sendStatus(404);
+      return;
+    }
+    const bearer = (req.headers.authorization ?? '').slice(7);
+    if (
+      !req.headers.authorization?.startsWith('Bearer ') ||
+      !bearer ||
+      !timingSafeEqual(Buffer.from(digest(moderator)), Buffer.from(digest(bearer)))
+    ) {
+      res.sendStatus(403);
+      return;
+    }
+    const { operation, id } = req.body ?? {};
+    try {
+      if (operation === 'list') {
+        res.json({ reports: await records.reports() });
+        return;
+      }
+      if (!['hide', 'dismiss'].includes(operation) || typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) {
+        res.sendStatus(400);
+        return;
+      }
+      const scope = await records.moderate(id, operation === 'hide');
+      if (!scope) {
+        res.sendStatus(404);
+        return;
+      }
+      if (operation === 'hide') io.to(scope.split(':').slice(0, 3).join(':')).emit('records:changed');
+      console.log(JSON.stringify({ event: 'record_moderated', operation, id }));
+      res.json({ ok: true });
+    } catch {
+      res.status(503).json({ error: 'Database unavailable' });
+    }
   });
   const staticDir = resolve(options.staticDir ?? 'dist');
   app.use(express.static(staticDir, { index: 'index.html' }));
@@ -277,7 +373,7 @@ export function createTempleServer(options: TempleOptions = {}) {
       lastChatAt: 0,
       worldAt: {},
     });
-    socket.on('create-room', (payload: unknown, callback: Reply) => {
+    socket.on('create-room', async (payload: unknown, callback: Reply) => {
       if (!allow(socket, 'create-room', 3, 60000)) {
         reply(callback, { ok: false, error: 'Bạn tạo phòng quá nhanh. Hãy đợi một phút.' });
         return;
@@ -293,16 +389,31 @@ export function createTempleServer(options: TempleOptions = {}) {
         return;
       }
       const key = roomKey(spec);
-      if (rooms.has(key) || (spec.instance === 0 && DEFAULT_ROOMS.includes(spec.room))) {
+      if (
+        rooms.has(key) ||
+        privateInvites.has(key) ||
+        (spec.instance === 0 && DEFAULT_ROOMS.includes(spec.room))
+      ) {
         reply(callback, { ok: false, error: 'Tên phòng đã được sử dụng. Hãy chọn tên khác.' });
         return;
       }
       const visibility = data.visibility as 'public' | 'private';
       const invite = visibility === 'private' ? randomBytes(24).toString('base64url') : undefined;
+      const inviteHash = invite ? digest(invite) : undefined;
+      if (inviteHash && records) {
+        privateInvites.set(key, inviteHash);
+        try {
+          await records.saveRoom(spec, inviteHash);
+        } catch {
+          privateInvites.delete(key);
+          reply(callback, { ok: false, error: 'Chưa thể lưu phòng riêng. Hãy thử lại.' });
+          return;
+        }
+      }
       rooms.set(key, {
         spec,
         visibility,
-        invite,
+        inviteHash,
         players: new Map(),
         seats: new Map(),
         messages: [],
@@ -325,6 +436,7 @@ export function createTempleServer(options: TempleOptions = {}) {
       const spec: RoomSpec = { room: data.room, instance: data.instance as number, region: data.region };
       const key = roomKey(spec);
       let room = rooms.get(key);
+      const inviteHash = room?.inviteHash ?? privateInvites.get(key);
       const member = members.get(socket.id)!;
       const sessionId = data.sessionId === undefined ? socket.id : data.sessionId;
       if (
@@ -338,8 +450,8 @@ export function createTempleServer(options: TempleOptions = {}) {
         return;
       }
       if (
-        (room?.visibility === 'private' && !inviteMatches(room.invite, data.invite)) ||
-        (!room && data.invite !== undefined)
+        (inviteHash && !inviteMatches(inviteHash, data.invite)) ||
+        (!inviteHash && data.invite !== undefined)
       ) {
         counters.rejectedJoins++;
         reply(callback, { ok: false, error: 'Link mời không hợp lệ hoặc phòng riêng đã hết hạn.' });
@@ -367,7 +479,8 @@ export function createTempleServer(options: TempleOptions = {}) {
           spec,
           players: new Map(),
           seats: new Map(),
-          visibility: 'public',
+          visibility: inviteHash ? 'private' : 'public',
+          inviteHash,
           messages: [],
           events: [],
           worldAt: {},
@@ -378,7 +491,7 @@ export function createTempleServer(options: TempleOptions = {}) {
       const index = room.players.size;
       const player: Player = {
         id: socket.id,
-        name: name || 'Mây an nhiên',
+        name: name || `Khách ${socket.id.slice(0, 4)}`,
         color,
         x: ((index % 5) - 2) * 1.1,
         z: 14 + Math.floor(index / 5) * 1.1,
@@ -388,14 +501,29 @@ export function createTempleServer(options: TempleOptions = {}) {
         seatId: null,
         avatar,
       };
+      const resume = resumes.get(sessionId);
+      resumes.delete(sessionId);
+      if (
+        resume &&
+        resume.key === key &&
+        Date.now() - resume.at < 10 * 60000 &&
+        walkable(resume.x, resume.z)
+      ) {
+        Object.assign(player, { x: resume.x, z: resume.z, rotation: resume.rotation });
+      } else if (!walkable(player.x, player.z)) {
+        player.x = 0;
+        player.z = 14;
+      }
       room.players.set(socket.id, player);
       members.get(socket.id)!.key = key;
       member.sessionId = sessionId;
+      member.delta = data.snapshotDelta === true;
       sessions.set(sessionId, socket.id);
       member.movementAt = Date.now();
       member.movementCredit = 0.25;
       counters.joins++;
       void socket.join(key);
+      if (member.delta) void socket.join('delta:' + key);
       reply(callback, { ok: true, snapshot: snapshot(room, socket.id) });
       socket.to(key).emit('presence', { id: player.id, name: player.name, kind: 'join' });
       broadcast(room);
@@ -464,13 +592,15 @@ export function createTempleServer(options: TempleOptions = {}) {
       // Preserve tiny negative credit so the numeric tolerance cannot be farmed per packet.
       member.movementCredit -= distance / speed;
       const moved = distance > 0.025;
+      if (moved && player.action === 'incense') incense.cancel(roomKey(room.spec), socket.id);
+      if (distance || player.rotation !== pose.rotation || player.action !== pose.action) room.dirty = true;
       player.x = pose.x;
       player.z = pose.z;
       player.rotation = Math.atan2(Math.sin(pose.rotation), Math.cos(pose.rotation));
       // A pose cannot manufacture a greeting/bow or overwrite its server timestamp.
       if (
         (moved && ['walk', 'run', 'idle'].includes(pose.action as string)) ||
-        !['greet', 'bow', 'pray', 'wave'].includes(player.action)
+        !GESTURES.has(player.action)
       ) {
         const nextAction = pose.action === 'walk' || pose.action === 'run' ? pose.action : 'idle';
         if (nextAction !== player.action) player.actionAt = Date.now();
@@ -478,6 +608,100 @@ export function createTempleServer(options: TempleOptions = {}) {
       }
       reply(callback, { ok: true });
     });
+
+    socket.on('travel', (data: unknown, callback: Reply) => {
+      const room = getRoom(socket),
+        player = room?.players.get(socket.id);
+      const id = (data as { landmark?: unknown })?.landmark;
+      const place = LANDMARKS.find((item) => item.id === id);
+      if (!room || !player || !place || !walkable(place.x, place.z) || !allow(socket, 'travel', 8, 15000)) {
+        reply(callback, { ok: false, error: 'Chưa thể đến địa điểm đã chọn.' });
+        return;
+      }
+      incense.cancel(roomKey(room.spec), socket.id);
+      releaseSeat(room, player);
+      Object.assign(player, { x: place.x, z: place.z, rotation: Math.PI });
+      const member = members.get(socket.id)!;
+      member.movementAt = Date.now();
+      member.movementCredit = 0.25;
+      reply(callback, { ok: true, snapshot: snapshot(room, socket.id) });
+      broadcast(room);
+    });
+    socket.on('incense:queue', (_data: unknown, callback: Reply) => {
+      const room = getRoom(socket);
+      const ok =
+        !!room && allow(socket, 'incense', 6, 10000) && incense.enqueue(roomKey(room.spec), socket.id);
+      if (ok) broadcast(room!);
+      reply(
+        callback,
+        ok ? { ok: true } : { ok: false, error: 'Hãy đứng gần lư hương trước khi dâng hương.' },
+      );
+    });
+    socket.on('incense:cancel', (_data: unknown, callback: Reply) => {
+      const room = getRoom(socket);
+      if (room) incense.cancel(roomKey(room.spec), socket.id);
+      reply(callback, { ok: true });
+    });
+    for (const op of ['list', 'create', 'edit', 'delete', 'report']) {
+      socket.on('records:' + op, async (payload: unknown, callback: Reply) => {
+        const room = getRoom(socket),
+          player = room?.players.get(socket.id);
+        const data = payload as Record<string, unknown> | null;
+        if (
+          !room ||
+          !player ||
+          !data ||
+          typeof data.owner !== 'string' ||
+          !/^[0-9a-f]{64}$/.test(data.owner)
+        ) {
+          reply(callback, { ok: false, error: 'Phiên lưu bút không hợp lệ.' });
+          return;
+        }
+        if (!records) {
+          reply(callback, { ok: false, error: unavailable });
+          return;
+        }
+        const key = roomKey(room.spec),
+          owner = digest(data.owner);
+        const scope = room.inviteHash ? key + ':' + room.inviteHash : key;
+        if (
+          !allow(
+            socket,
+            op === 'list' ? 'records:read' : 'records:write',
+            op === 'list' ? 120 : 12,
+            op === 'list' ? 10000 : 60000,
+          )
+        ) {
+          reply(callback, { ok: false, error: 'Bạn đang thao tác quá nhanh. Hãy thử lại sau.' });
+          return;
+        }
+        if (op === 'create') {
+          const landmarkId: string = data.kind === 'wish' ? 'wishes' : 'reflection';
+          const place = LANDMARKS.find((item) => item.id === landmarkId);
+          if (!place || Math.hypot(player.x - place.x, player.z - place.z) > 14) {
+            reply(callback, { ok: false, error: 'Hãy đến khu lưu bút để chọn một chỗ trống.' });
+            return;
+          }
+        }
+        try {
+          if (op === 'list') {
+            const result = await records.list(scope, owner);
+            reply(callback, { ok: true, ...{ records: result } });
+            return;
+          }
+          await records.mutate(op, scope, owner, data);
+          if (op !== 'report') io.to(key).emit('records:changed');
+          reply(callback, { ok: true });
+        } catch (error) {
+          if (!(error instanceof RecordError))
+            console.error(JSON.stringify({ event: 'records_error', operation: op }));
+          reply(callback, {
+            ok: false,
+            error: error instanceof RecordError ? error.message : 'Kho lưu bút đang bận. Hãy thử lại.',
+          });
+        }
+      });
+    }
 
     socket.on('seat:claim', (payload: unknown, callback: Reply) => {
       if (!allow(socket, 'seat', 12, 1000)) {
@@ -506,6 +730,7 @@ export function createTempleServer(options: TempleOptions = {}) {
         return;
       }
       // These operations are synchronous: competing claims cannot interleave.
+      incense.cancel(roomKey(room.spec), socket.id);
       releaseSeat(room, player);
       room.seats.set(seat.id, socket.id);
       Object.assign(player, {
@@ -546,14 +771,8 @@ export function createTempleServer(options: TempleOptions = {}) {
         reply(callback, { ok: false, error: 'Bạn chưa tham gia phòng.' });
         return;
       }
-      const action = (payload as { action?: unknown } | null)?.action;
-      if (
-        action !== 'idle' &&
-        action !== 'greet' &&
-        action !== 'bow' &&
-        action !== 'pray' &&
-        action !== 'wave'
-      ) {
+      const action = (payload as { action?: Action } | null)?.action;
+      if (!action || (action !== 'idle' && (!GESTURES.has(action) || action === 'incense'))) {
         reply(callback, { ok: false, error: 'Thao tác không hợp lệ.' });
         return;
       }
@@ -570,14 +789,26 @@ export function createTempleServer(options: TempleOptions = {}) {
         return;
       }
       const now = Date.now();
+      if (action.startsWith('dance-')) {
+        const place = LANDMARKS.find((item) => String(item.id) === 'moonlight');
+        if (!place || Math.hypot(player.x - place.x, player.z - place.z) > 10) {
+          reply(callback, { ok: false, error: 'Hãy đến sân trăng để khiêu vũ.' });
+          return;
+        }
+      }
       if (
         action === player.action &&
         action !== 'idle' &&
-        now - player.actionAt < (action === 'bow' ? BOW_DURATION - 60 : 1400)
+        now - player.actionAt < (action === 'bow' ? BOW_DURATION - 60 : action === 'moktak' ? 450 : 1400)
       ) {
         reply(callback, { ok: false, error: 'Động tác đang diễn ra.' });
         return;
       }
+      if (action === 'moktak' && !allow(socket, 'moktak', 2, 980)) {
+        reply(callback, { ok: false, error: 'Hãy gõ mõ chậm lại.' });
+        return;
+      }
+      incense.cancel(roomKey(room.spec), socket.id);
       player.action = player.seatId ? 'sit' : action;
       player.actionAt = now;
       if (action === 'greet' || action === 'wave')
@@ -587,6 +818,8 @@ export function createTempleServer(options: TempleOptions = {}) {
           x: player.x,
           z: player.z,
         });
+      if (action === 'moktak')
+        io.to(roomKey(room.spec)).emit('moktak', { playerId: player.id, x: player.x, z: player.z, at: now });
       reply(callback, { ok: true, snapshot: snapshot(room, socket.id) });
       broadcast(room);
     });
@@ -604,6 +837,10 @@ export function createTempleServer(options: TempleOptions = {}) {
         return;
       }
       const value = (payload as { text?: unknown } | null)?.text;
+      if (room.visibility !== 'private') {
+        reply(callback, { ok: false, error: 'Trò chuyện chỉ có trong phòng riêng.' });
+        return;
+      }
       if (typeof value !== 'string' || value.length > 200 || !cleanText(value)) {
         reply(callback, { ok: false, error: 'Tin nhắn cần có từ 1 đến 200 ký tự.' });
         return;
@@ -697,8 +934,20 @@ export function createTempleServer(options: TempleOptions = {}) {
       reply(callback, { ok: true, events: activeWorldEvents(room).map((event) => ({ ...event })) });
     });
     socket.on('disconnect', () => {
-      leave(socket);
       const sessionId = members.get(socket.id)?.sessionId;
+      const room = getRoom(socket),
+        player = room?.players.get(socket.id);
+      if (sessionId && room && player) {
+        if (resumes.size >= maxConnections * 4) resumes.delete(resumes.keys().next().value!);
+        resumes.set(sessionId, {
+          key: roomKey(room.spec),
+          x: player.x,
+          z: player.z,
+          rotation: player.rotation,
+          at: Date.now(),
+        });
+      }
+      leave(socket);
       if (sessionId && sessions.get(sessionId) === socket.id) sessions.delete(sessionId);
       members.delete(socket.id);
       counters.disconnects++;
@@ -708,18 +957,21 @@ export function createTempleServer(options: TempleOptions = {}) {
   const interval = setInterval(
     () => {
       const now = Date.now();
+      for (const [id, resume] of resumes) if (now - resume.at >= 10 * 60000) resumes.delete(id);
       for (const room of rooms.values()) {
         for (const player of room.players.values()) {
           if (
             (['greet', 'wave'].includes(player.action) && now - player.actionAt >= 2200) ||
             (player.action === 'pray' && now - player.actionAt >= 7000) ||
+            (player.action === 'moktak' && now - player.actionAt >= 650) ||
             (player.action === 'bow' && now - player.actionAt >= BOW_DURATION)
           ) {
             player.action = 'idle';
             player.actionAt = now;
+            room.dirty = true;
           }
         }
-        broadcast(room);
+        if (room.players.size && (room.dirty || now - (room.lastBroadcast ?? 0) >= 1000)) broadcast(room);
         if (!room.players.size && now - room.createdAt > 6 * 60 * 60 * 1000) rooms.delete(roomKey(room.spec));
       }
     },
@@ -732,22 +984,30 @@ export function createTempleServer(options: TempleOptions = {}) {
     httpServer,
     io,
     rooms,
-    listen: (port = 0, host = '127.0.0.1') =>
-      new Promise<number>((resolvePort, reject) => {
+    listen: async (port = 0, host = '127.0.0.1') => {
+      if (records) {
+        await records.migrate();
+        for (const { spec, inviteHash } of await records.privateRooms())
+          privateInvites.set(roomKey(spec), inviteHash);
+      }
+      return new Promise<number>((resolvePort, reject) => {
         httpServer.once('error', reject);
         httpServer.listen(port, host, () => {
           httpServer.off('error', reject);
           const address = httpServer.address();
           resolvePort(typeof address === 'object' && address ? address.port : port);
         });
-      }),
+      });
+    },
     close: () =>
       new Promise<void>((resolveClose) => {
         clearInterval(interval);
+        incense.close();
         io.close(() => {
           rooms.clear();
           members.clear();
           sessions.clear();
+          records?.close();
           resolveClose();
         });
       }),

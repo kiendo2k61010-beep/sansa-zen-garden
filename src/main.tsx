@@ -10,6 +10,7 @@ import '@fontsource/be-vietnam-pro/vietnamese-600.css';
 import './ui/fonts.css';
 import './ui/style.css';
 import './ui/phase13.css';
+import './ui/village.css';
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <App />

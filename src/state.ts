@@ -9,6 +9,8 @@ import type {
   WorldEvent,
 } from '../shared/world';
 import { parseRoom, ROOM_CAPACITY, roomKey } from '../shared/world';
+import type { DayMode } from './scene/daylight';
+import type { SharedRecord } from '../shared/records';
 const names = [
   'Mây an nhiên',
   'Gió bình yên',
@@ -32,8 +34,15 @@ export function saveSetting(key: string, value: string) {
   }
 }
 const initialRoom = parseRoom(new URLSearchParams(location.search));
-export type Panel = 'rooms' | 'audio' | 'beads' | 'settings' | 'help' | 'people' | 'inventory' | null;
+export type Panel =
+  'rooms' | 'audio' | 'beads' | 'settings' | 'help' | 'people' | 'inventory' | 'practice' | 'records' | null;
 export interface GameState {
+  dayMode: DayMode;
+  records: SharedRecord[];
+  recordError: string;
+  recordsReady: boolean;
+  recordKind: 'wish' | 'reflection';
+  recordSlot: number | null;
   loading: number;
   loadingLabel: string;
   ready: boolean;
@@ -60,6 +69,7 @@ export interface GameState {
   seated: string | null;
   pendingSeat: string | null;
   bows: number;
+  bowTarget: number;
   bowRunning: boolean;
   beads: number;
   panel: Panel;
@@ -75,6 +85,14 @@ export interface GameState {
   started: boolean;
 }
 let state: GameState = {
+  dayMode: (['sunrise', 'day', 'sunset', 'night', 'cycle'].includes(readSetting('sansa-day-mode', 'day'))
+    ? readSetting('sansa-day-mode', 'day')
+    : 'day') as DayMode,
+  records: [],
+  recordError: '',
+  recordsReady: false,
+  recordKind: 'wish',
+  recordSlot: null,
   loading: 0,
   loadingLabel: 'Đang tải bộ dựng cảnh',
   ready: false,
@@ -103,8 +121,11 @@ let state: GameState = {
   seated: null,
   pendingSeat: null,
   bows: 0,
+  bowTarget: [3, 21, 108, 1080].includes(Number(readSetting('sansa-bow-target', '108')))
+    ? Number(readSetting('sansa-bow-target', '108'))
+    : 108,
   bowRunning: false,
-  beads: 0,
+  beads: Math.max(0, Math.min(108, Math.floor(Number(readSetting('sansa-beads', '0')) || 0))),
   panel: null,
   toast: '',
   x: 0,

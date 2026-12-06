@@ -1,7 +1,8 @@
 import { createTempleServer } from './app.ts';
+import { storageConfig } from './records.ts';
 
 const port = Number(process.env.PORT || 3001);
-const server = createTempleServer();
+const server = createTempleServer(storageConfig());
 server
   .listen(port, process.env.HOST || '0.0.0.0')
   .then((actualPort) => {

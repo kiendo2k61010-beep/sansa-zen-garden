@@ -1,6 +1,9 @@
-export type Action = 'idle' | 'walk' | 'run' | 'sit' | 'greet' | 'bow' | 'pray' | 'wave';
+import { WORLD_BOUNDS, OUTER_LANDMARKS, OUTER_OBSTACLES, bridgeHeight, inLake, terrainHeight, type Footprint } from './village';
+
+export type Action = 'idle' | 'walk' | 'run' | 'sit' | 'greet' | 'bow' | 'pray' | 'wave' |
+  'moktak' | 'incense' | 'dance-sway' | 'dance-step' | 'rest';
 export type AvatarStyle = 'dck' | 'lotus' | 'sage';
-export type Quality = 'auto' | 'low' | 'medium' | 'high';
+export type Quality = 'auto' | 'low' | 'medium' | 'high' | 'ultra';
 export type WorldInteractionKind = 'bell' | 'lantern';
 export interface WorldEvent {
   id: string;
@@ -77,13 +80,20 @@ export const LANDMARKS = [
   { id: 'market', name: 'Hội chợ', x: -21, z: 20 },
   { id: 'bell', name: 'Chuông chùa', x: -16, z: 10.5 },
   { id: 'lantern', name: 'Hồ sen', x: 8.4, z: 13 },
+  ...OUTER_LANDMARKS,
 ] as const;
 export const ROOM_CAPACITY = 24;
 export const BOW_DURATION = 4200;
-export const SEATS = [-4, 0, 4].flatMap((z, row) =>
+const hallSeats = [-4, 0, 4].flatMap((z, row) =>
   [-6, -2, 2, 6].map((x, col) => ({ id: `seat-${row}-${col}`, x, z, y: 0.66, rotation: Math.PI })),
 );
-export type Obstacle = { x: number; z: number; hx: number; hz: number };
+export const SEATS = [...hallSeats, ...[
+  { id:'bamboo-seat', x:-43,z:-33,rotation:0.8 },
+  { id:'summit-seat', x:-9,z:-53,rotation:0.25 },
+  { id:'tea-seat', x:-51,z:6,rotation:-1.6 },
+  { id:'lake-seat', x:61,z:31,rotation:-Math.PI/2 },
+].map(p=>({...p,y:terrainHeight(p.x,p.z)+0.06}))];
+export type Obstacle = Footprint;
 export const OBSTACLES: Obstacle[] = [
   { x: 0, z: -10, hx: 3.45, hz: 2.2 },
   { x: 0, z: -13.5, hx: 10.4, hz: 0.3 },
@@ -112,20 +122,37 @@ export const OBSTACLES: Obstacle[] = [
   { x: -21, z: 24.8, hx: 1.6, hz: 1.1 },
   { x: -24.6, z: 23, hx: 1.3, hz: 0.35 },
   { x: -17.4, z: 23, hx: 1.3, hz: 0.35 },
+  ...OUTER_OBSTACLES,
 ];
+const cellSize = 5;
+const obstacleCells = new Map<number, Obstacle[]>();
+const cellKey = (x: number, z: number) => (x + 64) * 256 + z + 64;
+for (const obstacle of OBSTACLES) {
+  for (let ix = Math.floor((obstacle.x - obstacle.hx - 1) / cellSize); ix <= Math.floor((obstacle.x + obstacle.hx + 1) / cellSize); ix++) {
+    for (let iz = Math.floor((obstacle.z - obstacle.hz - 1) / cellSize); iz <= Math.floor((obstacle.z + obstacle.hz + 1) / cellSize); iz++) {
+      const key = cellKey(ix, iz), items = obstacleCells.get(key);
+      if (items) items.push(obstacle);
+      else obstacleCells.set(key, [obstacle]);
+    }
+  }
+}
+const emptyCell: Obstacle[] = [];
+export function nearbyObstacles(x: number, z: number) {
+  return obstacleCells.get(cellKey(Math.floor(x / cellSize), Math.floor(z / cellSize))) ?? emptyCell;
+}
 export function groundHeight(x: number, z: number) {
   if (Math.abs(x) < 10.5 && z >= -13.8 && z <= 9) return 0.6;
   if (Math.abs(x) < 6 && z > 9 && z < 12) return z < 10 ? 0.45 : z < 11 ? 0.3 : 0.15;
-  return 0;
+  return terrainHeight(x, z) + bridgeHeight(x, z);
 }
 export function walkable(x: number, z: number, r = 0.43) {
   return (
     Number.isFinite(x) &&
     Number.isFinite(z) &&
-    Math.abs(x) < 28 - r &&
-    z > -22 + r &&
-    z < 29 - r &&
-    !OBSTACLES.some((o) => Math.abs(x - o.x) < o.hx + r && Math.abs(z - o.z) < o.hz + r)
+    x > WORLD_BOUNDS.minX + r && x < WORLD_BOUNDS.maxX - r &&
+    z > WORLD_BOUNDS.minZ + r && z < WORLD_BOUNDS.maxZ - r &&
+    !inLake(x, z, r) &&
+    !(r <= 1 ? nearbyObstacles(x,z) : OBSTACLES).some((o) => Math.abs(x - o.x) < o.hx + r && Math.abs(z - o.z) < o.hz + r)
   );
 }
 export function roomKey(r: RoomSpec) {

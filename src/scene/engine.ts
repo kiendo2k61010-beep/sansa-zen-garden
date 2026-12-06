@@ -1,5 +1,8 @@
+import { t, tr } from '../i18n';
 import * as THREE from 'three';
-import { createEnvironment } from './environment';
+import { createEnvironment, getRecordHit } from './environment';
+import { daylight, type DayMode, type Phase } from './daylight';
+import { recordClient } from '../records';
 import { createCharacter } from './character';
 import { PlayerController } from './controller';
 import {
@@ -19,7 +22,11 @@ import {
 } from '../../shared/world';
 import { TempleNetwork } from '../network';
 import { TempleAudio } from '../audio';
-import { getState, setState, toast, saveSetting } from '../state';
+import type { ChantMode } from '../audio';
+import { getState, setState, toast, saveSetting, readSetting } from '../state';
+import { ceremonyAt, ceremonyTimes, localDate, PagodaWalk, recordPractice } from '../practice';
+import { incenseOfferings } from './incense';
+import { PAGODA, MOONLIGHT, BAMBOO, LOTUS_LAKE } from '../../shared/village';
 
 type Avatar = ReturnType<typeof createCharacter>;
 export class TempleEngine {
@@ -33,6 +40,13 @@ export class TempleEngine {
   local: Avatar;
   private remotes = new Map<string, { avatar: Avatar; data: Player }>();
   private seats: Record<string, string> = {};
+  private sun = new THREE.DirectionalLight();
+  private skyLight = new THREE.HemisphereLight('#fff1d6', '#809476', 1.65);
+  private moonSky = new THREE.Color('#323e59');
+  private moonBeam = new THREE.Color('#aabce7');
+  private phase?: Phase;
+  private recordRevision = 0;
+  private remotePosition = new THREE.Vector3();
   private seenWorldEvents = new Set<string>();
   private selfId = '';
   private action: Action = 'idle';
@@ -52,6 +66,33 @@ export class TempleEngine {
   private nextSend = 0;
   private nextUI = 0;
   private meditationTime = 0;
+  private practiceStart: number | null = null;
+  private meditationEnding = false;
+  meditationMinutes = Math.max(0, Math.min(120, Number(readSetting('sansa-meditation-minutes', '0')) || 0));
+  completionBell = readSetting('sansa-completion-bell', '1') !== '0';
+  haptics = readSetting('sansa-haptics', '0') === '1';
+  continueMala = readSetting('sansa-mala-continue', '1') === '1';
+  reminder = readSetting('sansa-reminder', '0') === '1';
+  dailyReminder = readSetting('sansa-daily-reminder', '');
+  extraCeremonies = readSetting('sansa-ceremonies-ict', '');
+  incensePosition = 0;
+  guidedLap = false;
+  private lap = new PagodaWalk(PAGODA);
+  private guideAngle = 0;
+  private guidedTarget: { x: number; z: number } | null = null;
+  private offerings = incenseOfferings();
+  tempo = Math.max(40, Math.min(112, Number(readSetting('sansa-moktak-tempo', '72')) || 72));
+  autoMoktak = false;
+  private nextStrike = 0;
+  private pendingStrike = false;
+  private nextStep = 0;
+  private ceremonyTimer: ReturnType<typeof setInterval>;
+  private lastReminder = '';
+  private lastDailyReminder = '';
+  private finishPracticeOnExit = () => {
+    if (this.action === 'sit' || this.action === 'rest') this.setAction('idle');
+  };
+  private practiceRequested = false;
   private networkOffset = 0;
   private raycaster = new THREE.Raycaster();
   private observer: ResizeObserver;
@@ -65,12 +106,35 @@ export class TempleEngine {
     const target = event.target as HTMLElement;
     if (
       !getState().joined ||
+      event.defaultPrevented ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
       event.repeat ||
       target?.isContentEditable ||
       /INPUT|TEXTAREA|SELECT/.test(target?.tagName)
     )
       return;
-    if (event.code === 'KeyE' || event.code === 'KeyF') {
+    if (event.code === 'Digit2') {
+      event.preventDefault();
+      setState({ panel: getState().panel === 'beads' ? null : 'beads' });
+    } else if (
+      !getState().panel &&
+      (event.code === 'Digit1' ||
+        (event.code === 'Space' && !target?.closest?.('button, a, [role="button"]')))
+    ) {
+      event.preventDefault();
+      void this.primaryRitual();
+    } else if (!getState().panel && event.code === 'Digit3') {
+      event.preventDefault();
+      void this.greet();
+    } else if (!getState().panel && event.code === 'Digit5') {
+      event.preventDefault();
+      void this.strikeMoktak();
+    } else if (event.code === 'KeyI' && this.nearIncense()) {
+      event.preventDefault();
+      void this.incense();
+    } else if (event.code === 'KeyE' || event.code === 'KeyF') {
       event.preventDefault();
       void this.interact(event.code === 'KeyF');
     }
@@ -80,7 +144,7 @@ export class TempleEngine {
     setState({ error: 'Kết nối đồ họa bị gián đoạn. Tải lại trang để trở về sân chùa.' });
   };
   constructor(private host: HTMLElement) {
-    setState({ loading: 25, loadingLabel: 'Khởi tạo WebGL', error: null });
+    setState({ loading: 25, loadingLabel: tr('Khởi tạo WebGL'), error: null });
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -96,8 +160,8 @@ export class TempleEngine {
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
     this.scene.background = new THREE.Color('#d7e1cf');
     this.scene.fog = new THREE.FogExp2('#d7e1cf', 0.009);
-    this.scene.add(new THREE.HemisphereLight('#fff1d6', '#809476', 1.65));
-    const sun = new THREE.DirectionalLight('#ffe4b3', 3.1);
+    this.scene.add(this.skyLight);
+    const sun = this.sun;
     sun.position.set(-24, 36, 18);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -114,10 +178,11 @@ export class TempleEngine {
     const fill = new THREE.DirectionalLight('#b4d5cd', 0.8);
     fill.position.set(14, 12, -20);
     this.scene.add(fill);
-    setState({ loading: 40, loadingLabel: 'Dựng chùa và cảnh quan' });
+    setState({ loading: 40, loadingLabel: tr('Dựng chùa và cảnh quan') });
     this.environment = createEnvironment();
     this.scene.add(this.environment.group);
-    setState({ loading: 70, loadingLabel: 'Dựng nhân vật và vật liệu' });
+    this.updateDaylight();
+    setState({ loading: 70, loadingLabel: tr('Dựng nhân vật và vật liệu') });
     this.local = createCharacter(getState().name, getState().color, getState().avatar);
     this.scene.add(this.local.group);
     this.controller = new PlayerController(this.camera, this.renderer.domElement, (ndc) => this.tap(ndc));
@@ -149,14 +214,24 @@ export class TempleEngine {
         status: (s) => this.connection(s),
         greet: (g) => {
           if (g.id !== this.selfId && Math.hypot(g.x - this.controller.x, g.z - this.controller.z) < 13)
-            toast(`${g.name} chắp tay chào bạn.`);
+            toast(
+              g.name +
+                ' ' +
+                t('chắp tay chào bạn.', 'greets you with joined palms.', '님이 합장 인사를 합니다.'),
+            );
         },
         error: toast,
         chat: (message) => setState({ messages: [...getState().messages, message].slice(-100) }),
         worldEvent: (event) => this.worldEvent(event),
         presence: (event) => {
           if (event.id !== this.selfId && !getState().blockedIds.includes(event.id))
-            toast(`${event.name} ${event.kind === 'join' ? 'vừa đến sân chùa.' : 'đã rời phòng.'}`);
+            toast(
+              event.name +
+                ' ' +
+                (event.kind === 'join'
+                  ? t('vừa đến sân chùa.', 'has arrived.', '님이 도착했습니다.')
+                  : t('đã rời phòng.', 'has left.', '님이 떠났습니다.')),
+            );
         },
         correction: (pose) => {
           // Rebase movement without dropping a held key or the user's destination.
@@ -167,13 +242,49 @@ export class TempleEngine {
       },
       { autoJoin: false, avatar: getState().avatar },
     );
-    setState({ loading: 85, loadingLabel: 'Chuẩn bị shader trên GPU' });
+    this.scene.add(this.offerings.group);
+    this.network.socket.on('moktak', (e: { playerId: string; x: number; z: number; at: number }) => {
+      if (
+        !this.network.joined ||
+        getState().blockedIds.includes(e.playerId) ||
+        Math.abs(this.clock() - e.at) > 2000
+      )
+        return;
+      const distance = Math.hypot(this.controller.x - e.x, this.controller.z - e.z);
+      this.audio.wood(Math.max(0, 1 - distance / 24));
+      if (e.playerId === this.selfId) {
+        this.setAction('moktak');
+        this.actionAt = Date.now();
+      }
+    });
+    this.network.socket.on('incense:position', (e: { position: number }) => {
+      this.incensePosition = e.position;
+      if (!e.position && this.action === 'incense') {
+        this.setAction('idle');
+        this.controller.enabled = true;
+      }
+    });
+    this.network.socket.on('incense:turn', (e: { at: number }) => {
+      if (!this.network.joined) return;
+      this.controller.enabled = false;
+      this.controller.rotation = Math.PI;
+      this.setAction('incense');
+      this.actionAt = e.at - this.networkOffset;
+    });
+    this.network.socket.on('incense:placed', (e: { at: number }) => {
+      if (this.network.joined) this.offerings.offer(e.at);
+    });
+    this.ceremonyTimer = setInterval(() => this.tickCeremony(), 500);
+    window.addEventListener('pagehide', this.finishPracticeOnExit);
+    setState({ volume: this.audio.volume, channels: { ...this.audio.channels } });
+    this.network.socket.on('records:changed', this.refreshRecords);
+    setState({ loading: 85, loadingLabel: tr('Chuẩn bị shader trên GPU') });
     void this.renderer
       .compileAsync(this.scene, this.camera)
       .then(() => {
         if (this.disposed) return;
         this.renderer.render(this.scene, this.camera);
-        setState({ loading: 100, loadingLabel: 'Sẵn sàng', ready: true });
+        setState({ loading: 100, loadingLabel: tr('Sẵn sàng'), ready: true });
       })
       .catch(() => {
         if (!this.disposed) setState({ error: 'Chưa thể chuẩn bị đồ họa. Hãy tải lại trang.' });
@@ -191,14 +302,59 @@ export class TempleEngine {
     setState({ quality: q });
     saveSetting('an-nhien-quality', q);
     const low = q === 'low' || (q === 'auto' && (window.innerWidth < 700 || this.automaticLow));
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, low ? 1 : q === 'high' ? 1.65 : 1.25));
+    this.renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio, low ? 1 : q === 'ultra' ? 2 : q === 'high' ? 1.65 : 1.25),
+    );
     this.renderer.shadowMap.enabled = !low;
-    this.environment.setQuality(low ? 'low' : q === 'high' ? 'high' : 'medium');
+    this.environment.setQuality(low ? 'low' : q === 'high' || q === 'ultra' ? q : 'medium');
     this.resize();
+  }
+  setDayMode(mode: DayMode) {
+    setState({ dayMode: mode });
+    saveSetting('sansa-day-mode', mode);
+    this.updateDaylight();
+  }
+  private updateDaylight() {
+    const sky = this.scene.background as THREE.Color;
+    const ambient = daylight(getState().dayMode, Date.now(), sky, this.sun.color);
+    const distance = this.controller ? this.distance(MOONLIGHT) : Infinity;
+    const moonlight = 1 - THREE.MathUtils.smoothstep(distance, MOONLIGHT.radius - 2, MOONLIGHT.radius + 8);
+    sky.lerp(this.moonSky, moonlight);
+    this.sun.color.lerp(this.moonBeam, moonlight);
+    const power = THREE.MathUtils.lerp(ambient.power, 0.8, moonlight);
+    const phase = moonlight > 0.7 ? 'night' : ambient.phase;
+    (this.scene.fog as THREE.FogExp2).color.copy(sky);
+    this.sun.intensity = power;
+    this.skyLight.intensity = 0.65 + power / 3;
+    if (this.phase !== phase) this.environment.setDayPhase(phase);
+    this.phase = phase;
+  }
+  refreshRecords = async () => {
+    const revision = ++this.recordRevision;
+    if (!this.network.joined) return;
+    try {
+      const records = await recordClient(this.network).list();
+      if (this.disposed || revision !== this.recordRevision) return;
+      this.environment.setRecords(records);
+      setState({ records, recordsReady: true, recordError: '' });
+    } catch (error) {
+      if (!this.disposed && revision === this.recordRevision)
+        setState({
+          recordError: error instanceof Error ? error.message : tr('Chưa tải được lời nhắn.'),
+          recordsReady: false,
+        });
+    }
+  };
+  private clearRecords() {
+    this.recordRevision++;
+    this.environment.setRecords([]);
+    setState({ records: [], recordsReady: false, recordError: '', recordSlot: null });
   }
   private connection(status: 'connecting' | 'online' | 'offline') {
     setState({ status });
     if (status !== 'online') {
+      this.stopRituals();
+      this.clearRecords();
       this.interactionRevision++;
       this.clearRemotes();
       this.seats = {};
@@ -233,7 +389,15 @@ export class TempleEngine {
     }
     if (!getState().blockedIds.includes(event.playerId))
       toast(
-        `${event.name} ${event.kind === 'bell' ? 'vừa thỉnh chuông chùa.' : 'vừa thả một ngọn đèn trên hồ sen.'}`,
+        event.name +
+          ' ' +
+          (event.kind === 'bell'
+            ? t('vừa thỉnh chuông chùa.', 'rang the temple bell.', '님이 범종을 울렸습니다.')
+            : t(
+                'vừa thả một ngọn đèn trên hồ sen.',
+                'floated a lantern on the pond.',
+                '님이 연못에 등을 띄웠습니다.',
+              )),
       );
   }
   private snapshot(s: Snapshot) {
@@ -243,6 +407,7 @@ export class TempleEngine {
     setState({ online: s.players.length, room: s.room, players: s.players, selfId: s.selfId });
     const self = s.players.find((p) => p.id === s.selfId);
     if (s.selfId !== this.selfId && self) {
+      void this.refreshRecords();
       this.selfId = s.selfId;
       this.controller.teleport(self.x, self.z, self.rotation);
       this.seatId = self.seatId;
@@ -292,6 +457,15 @@ export class TempleEngine {
   }
   private setAction(action: Action) {
     if (this.action === action) return;
+    if (this.practiceStart !== null && action !== 'sit' && action !== 'rest') {
+      const seconds = Math.max(0, Math.floor((Date.now() - this.practiceStart) / 1000));
+      if (seconds) recordPractice({ sessions: 1, seconds });
+      this.practiceStart = null;
+    }
+    if ((action === 'sit' || action === 'rest') && this.practiceStart === null) {
+      this.practiceStart = Date.now();
+      this.meditationTime = 0;
+    }
     this.action = action;
     this.actionAt = Date.now();
     setState({ action });
@@ -299,12 +473,17 @@ export class TempleEngine {
   private tap(ndc: THREE.Vector2) {
     if (!getState().joined) return;
     if (this.action === 'bow') {
-      toast('Chờ hoàn tất lượt lễ, hoặc nhấn dừng.');
+      toast(tr('Chờ hoàn tất lượt lễ, hoặc nhấn dừng.'));
       return;
     }
     this.raycaster.setFromCamera(ndc, this.camera);
     const hits = this.raycaster.intersectObjects(this.environment.pickables, true);
     for (const hit of hits) {
+      const placement = getRecordHit(hit);
+      if (placement) {
+        setState({ panel: 'records', recordKind: placement.kind, recordSlot: placement.slot });
+        return;
+      }
       let object: THREE.Object3D | null = hit.object;
       while (object && !object.userData.seatId && !object.userData.ground) object = object.parent;
       if (object?.userData.seatId) {
@@ -327,8 +506,25 @@ export class TempleEngine {
         this.marker.position.set(x, groundHeight(x, z) + 0.04, z);
         this.markerUntil = this.elapsed + 3;
         this.marker.visible = true;
-      } else toast('Lối này có vật cản. Hãy chọn khoảng sân trống.');
+      } else toast(tr('Lối này có vật cản. Hãy chọn khoảng sân trống.'));
     } finally {
+      this.transitionBusy = false;
+    }
+  }
+  async fastTravel(landmark: string) {
+    if (!this.network.joined || this.transitionBusy || this.action === 'bow') return false;
+    this.transitionBusy = true;
+    try {
+      if (!(await this.stand())) return false;
+      const revision = this.interactionRevision;
+      this.controller.enabled = false;
+      const ack = await this.network.travel(landmark);
+      if (this.disposed || this.interactionRevision !== revision) return false;
+      this.marker.visible = false;
+      if (!ack.ok) toast(ack.error || tr('Chưa thể đến địa điểm này.'));
+      return ack.ok;
+    } finally {
+      this.controller.enabled = getState().joined && !this.seatId;
       this.transitionBusy = false;
     }
   }
@@ -337,7 +533,7 @@ export class TempleEngine {
     setState({ started: true });
     if (this.transitionBusy || this.claiming) return;
     if (this.action === 'bow') {
-      toast('Hãy hoàn tất lượt lễ trước khi ngồi thiền.');
+      toast(tr('Hãy hoàn tất lượt lễ trước khi ngồi thiền.'));
       return;
     }
     if (this.seatId) {
@@ -351,7 +547,7 @@ export class TempleEngine {
     );
     const seat = id ? SEATS.find((s) => s.id === id) : available[0];
     if (!seat || this.seats[seat.id]) {
-      toast('Bồ đoàn đã có người. Mời bạn chọn chỗ khác.');
+      toast(tr('Bồ đoàn đã có người. Mời bạn chọn chỗ khác.'));
       return;
     }
     this.interactionRevision++;
@@ -362,8 +558,8 @@ export class TempleEngine {
     if (!this.controller.setTarget(seat.x, seat.z)) {
       this.pendingSeat = null;
       setState({ pendingSeat: null });
-      toast('Chưa tìm được đường đến bồ đoàn này.');
-    } else toast('Đang bước nhẹ đến bồ đoàn…');
+      toast(tr('Chưa tìm được đường đến bồ đoàn này.'));
+    } else toast(tr('Đang bước nhẹ đến bồ đoàn…'));
   }
   private async claimSeat() {
     if (!this.pendingSeat || this.claiming) return;
@@ -384,7 +580,7 @@ export class TempleEngine {
         if (!positionAck.ok) {
           this.pendingSeat = null;
           setState({ pendingSeat: null });
-          toast(positionAck.error || 'Chưa đồng bộ được vị trí. Hãy thử ngồi lại.');
+          toast(positionAck.error || tr('Chưa đồng bộ được vị trí. Hãy thử ngồi lại.'));
           return;
         }
         // A late correction can move us away after claimSeat paused navigation.
@@ -395,7 +591,7 @@ export class TempleEngine {
           if (this.controller.setTarget(destination.x, destination.z)) return;
           this.pendingSeat = null;
           setState({ pendingSeat: null });
-          toast('Chưa tìm được đường đến bồ đoàn này.');
+          toast(tr('Chưa tìm được đường đến bồ đoàn này.'));
           return;
         }
         const ack = await this.network.request('seat:claim', { seatId: id });
@@ -413,7 +609,7 @@ export class TempleEngine {
         if (!ack.ok) {
           this.pendingSeat = null;
           setState({ pendingSeat: null });
-          toast(ack.error || 'Chỗ này vừa có người ngồi.');
+          toast(ack.error || tr('Chỗ này vừa có người ngồi.'));
           return;
         }
       }
@@ -426,7 +622,7 @@ export class TempleEngine {
       this.meditationTime = 0;
       setState({ seated: id, pendingSeat: null, meditationSeconds: 0 });
       if (!this.network.joined) this.environment.setOccupied({ [id]: 'local' });
-      toast('Thả lỏng đôi vai. Trở về với hơi thở.');
+      toast(tr('Thả lỏng đôi vai. Trở về với hơi thở.'));
     } finally {
       this.claiming = false;
       this.claimFinished = null;
@@ -435,6 +631,9 @@ export class TempleEngine {
     }
   }
   async stand(): Promise<boolean> {
+    this.stopGuide();
+    this.autoMoktak = false;
+    if (this.incensePosition && this.network.joined) void this.network.request('incense:cancel');
     this.interactionRevision++;
     this.pendingSeat = null;
     this.controller.target = null;
@@ -443,7 +642,7 @@ export class TempleEngine {
     if (this.seatId && this.network.joined) {
       const ack = await this.network.request('seat:release');
       if (!ack.ok && this.network.joined) {
-        toast(ack.error || 'Chưa thể đứng dậy.');
+        toast(ack.error || tr('Chưa thể đứng dậy.'));
         return false;
       }
     }
@@ -451,19 +650,22 @@ export class TempleEngine {
     this.seatId = null;
     this.controller.enabled = true;
     this.controller.focusMeditation(false);
-    if (this.action !== 'bow') this.setAction('idle');
+    if (this.action !== 'bow') {
+      if (this.action === 'rest' || this.action.startsWith('dance-')) this.network.action('idle');
+      this.setAction('idle');
+    }
     setState({ seated: null });
     if (!this.network.joined) this.environment.setOccupied({});
     return true;
   }
-  async bow() {
+  async bow(single = false) {
     if (!getState().joined) return;
     setState({ started: true });
     if (this.transitionBusy) return;
     if (this.action === 'bow') {
       this.bowLoop = !this.bowLoop;
       setState({ bowRunning: this.bowLoop });
-      toast(this.bowLoop ? 'Tiếp tục lễ sau lượt này.' : 'Sẽ dừng khi hoàn tất lượt lễ hiện tại.');
+      toast(this.bowLoop ? tr('Tiếp tục lễ sau lượt này.') : tr('Sẽ dừng khi hoàn tất lượt lễ hiện tại.'));
       return;
     }
     this.transitionBusy = true;
@@ -477,9 +679,9 @@ export class TempleEngine {
         this.controller.enabled = true;
         return;
       }
-      if (getState().bows >= 108) setState({ bows: 0 });
-      this.bowLoop = true;
-      setState({ bowRunning: true });
+      if (getState().bows >= getState().bowTarget) setState({ bows: 0 });
+      this.bowLoop = !single;
+      setState({ bowRunning: this.bowLoop });
       this.beginBow();
     } finally {
       this.transitionBusy = false;
@@ -516,27 +718,257 @@ export class TempleEngine {
     }
   }
   nextBead() {
-    if (getState().beads >= 108) return;
-    const beads = getState().beads + 1;
+    const previous = getState().beads;
+    if (previous >= 108 && !this.continueMala) return;
+    const beads = (previous % 108) + 1;
     setState({ beads });
+    saveSetting('sansa-beads', String(beads));
+    recordPractice({ beads: 1, cycles: beads === 108 ? 1 : 0 });
+    if (this.haptics) navigator.vibrate?.(18);
     this.audio.bead();
     if (beads === 108) {
       this.audio.complete();
-      toast('Trọn một vòng 108 hạt. Nguyện tâm luôn an lành.');
+      toast(
+        t(
+          'Trọn một vòng 108 hạt. Nguyện tâm luôn an lành.',
+          'One cycle of 108 beads is complete.',
+          '염주 108알을 모두 돌렸습니다.',
+        ),
+      );
     }
   }
   resetBeads() {
+    saveSetting('sansa-beads', '0');
     setState({ beads: 0 });
+  }
+  setBowTarget(target: number) {
+    if (this.action === 'bow' || ![3, 21, 108, 1080].includes(target)) return;
+    saveSetting('sansa-bow-target', String(target));
+    setState({ bowTarget: target, bows: 0 });
+  }
+  clock() {
+    return Date.now() + this.networkOffset;
+  }
+  getCeremony() {
+    const configured = String(import.meta.env?.VITE_CEREMONY_TIMES_ICT || '');
+    return ceremonyAt(this.clock(), ceremonyTimes([configured, this.extraCeremonies].join(',')));
+  }
+  setChant(mode: ChantMode) {
+    if (mode !== 'off' && !getState().sound) this.setSound(true);
+    const ceremony = this.getCeremony();
+    this.audio.setChant(
+      mode,
+      mode === 'community' ? (ceremony.active ? ceremony.start : null) : Date.now(),
+      this.clock(),
+    );
+  }
+  private tickCeremony() {
+    if (!getState().joined) return;
+    const ceremony = this.getCeremony();
+    if (this.audio.chantMode === 'community')
+      this.audio.setChant('community', ceremony.active ? ceremony.start : null, this.clock());
+    const key = String(ceremony.start);
+    if (this.reminder && ceremony.active && this.lastReminder !== key) {
+      this.lastReminder = key;
+      toast(
+        t(
+          'Đã đến giờ tụng niệm chung.',
+          'The shared chanting service has begun.',
+          '공동 염불 시간이 시작되었습니다.',
+        ),
+      );
+      if (this.completionBell) this.audio.bell(0.55);
+    }
+    const now = new Date();
+    const time = [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+    if (this.dailyReminder === time && this.lastDailyReminder !== localDate(now)) {
+      this.lastDailyReminder = localDate(now);
+      toast(
+        t('Đã đến giờ thực tập của bạn.', 'It is time for your daily practice.', '하루 수행 시간입니다.'),
+      );
+      if (this.completionBell) this.audio.bell(0.55);
+    }
+  }
+  private stopGuide() {
+    if (this.guidedLap) this.controller.target = null;
+    this.guidedLap = false;
+    this.guidedTarget = null;
+  }
+  private stopRituals() {
+    this.stopGuide();
+    this.lap.reset();
+    this.autoMoktak = false;
+    this.incensePosition = 0;
+    this.offerings.reset();
+  }
+  private distance(p: { x: number; z: number }) {
+    return Math.hypot(this.controller.x - p.x, this.controller.z - p.z);
+  }
+  nearPagoda() {
+    return Math.abs(this.distance(PAGODA) - PAGODA.radius) < 1.8;
+  }
+  nearMusic() {
+    return this.distance(MOONLIGHT) <= MOONLIGHT.radius;
+  }
+  async primaryRitual() {
+    if (!this.nearMusic()) return this.bow();
+    if (this.action === 'dance-step' || this.action === 'dance-sway') {
+      await this.stand();
+    } else await this.emote('dance-sway');
+  }
+  nearIncense() {
+    return this.distance(INTERACTION_POINTS.altar) <= INTERACTION_POINTS.altar.radius;
+  }
+  async guideLap() {
+    if (this.guidedLap) {
+      this.stopGuide();
+      return;
+    }
+    if (!this.nearPagoda() || !getState().joined || this.action === 'bow' || !(await this.stand())) return;
+    this.guideAngle = Math.atan2(this.controller.z - PAGODA.z, this.controller.x - PAGODA.x);
+    this.guidedLap = true;
+  }
+  async incense() {
+    if (!this.nearIncense() || !this.network.joined || this.practiceRequested || this.action === 'bow')
+      return;
+    this.practiceRequested = true;
+    try {
+      if (this.incensePosition) {
+        await this.network.request('incense:cancel');
+        return;
+      }
+      if (!(await this.stand())) return;
+      const position = await this.syncInteractionPose(this.interactionRevision);
+      if (!position.ok) {
+        toast(position.error || tr('Chưa đồng bộ được vị trí.'));
+        return;
+      }
+      const ack = await this.network.request('incense:queue');
+      if (!ack.ok)
+        toast(
+          ack.error ||
+            t(
+              'Chưa thể dâng hương.',
+              'The incense offering could not start.',
+              '향 공양을 시작할 수 없습니다.',
+            ),
+        );
+    } finally {
+      this.practiceRequested = false;
+    }
+  }
+  async strikeMoktak(auto = false) {
+    if (auto && this.autoMoktak) {
+      this.autoMoktak = false;
+      return;
+    }
+    if (!this.network.joined || this.practiceRequested || this.action === 'bow' || this.action === 'incense')
+      return;
+    this.practiceRequested = true;
+    try {
+      if (!(await this.stand())) return;
+      this.autoMoktak = auto;
+      await this.sendStrike(performance.now());
+    } finally {
+      this.practiceRequested = false;
+    }
+  }
+  private async sendStrike(now: number) {
+    if (this.pendingStrike || now < this.nextStrike) return;
+    this.nextStrike = now + 60000 / this.tempo;
+    this.pendingStrike = true;
+    try {
+      const ack = await this.network.request('action', { action: 'moktak' });
+      if (!ack.ok) {
+        this.autoMoktak = false;
+        toast(
+          ack.error || t('Chưa thể thỉnh mõ.', 'The wooden fish is unavailable.', '목탁을 칠 수 없습니다.'),
+        );
+      }
+    } finally {
+      this.pendingStrike = false;
+    }
+  }
+  private tickPractice(now: number) {
+    if (!getState().joined) return;
+    const { x, z } = this.controller;
+    if (this.lap.update(x, z)) {
+      recordPractice({ laps: 1 });
+      toast(
+        t('Đã trọn một vòng kinh hành.', 'One pagoda circuit is complete.', '탑돌이 한 바퀴를 마쳤습니다.'),
+      );
+    }
+    if (this.guidedLap) {
+      const goal = this.guidedTarget;
+      if (
+        !this.nearPagoda() ||
+        !this.controller.enabled ||
+        (goal && !this.controller.target && Math.hypot(goal.x - x, goal.z - z) > 0.2)
+      )
+        this.stopGuide();
+      else if (!goal || Math.hypot(goal.x - x, goal.z - z) < 0.18) {
+        this.guideAngle += Math.PI / 18;
+        const next = {
+          x: PAGODA.x + PAGODA.radius * Math.cos(this.guideAngle),
+          z: PAGODA.z + PAGODA.radius * Math.sin(this.guideAngle),
+        };
+        if (this.controller.setTarget(next.x, next.z)) this.guidedTarget = next;
+        else this.stopGuide();
+      }
+    }
+    if (this.controller.moving) {
+      this.autoMoktak = false;
+      if (now > this.nextStep) {
+        this.audio.step();
+        this.nextStep = now + (this.controller.running ? 320 : 475);
+      }
+    }
+    if (this.autoMoktak && !document.hidden) void this.sendStrike(now);
+    if (this.practiceStart !== null) {
+      this.meditationTime = Math.max(0, (Date.now() - this.practiceStart) / 1000);
+      if (
+        this.meditationMinutes &&
+        this.meditationTime >= this.meditationMinutes * 60 &&
+        !this.meditationEnding
+      ) {
+        this.meditationEnding = true;
+        void this.stand()
+          .then((ok) => {
+            if (ok && this.completionBell) this.audio.complete();
+          })
+          .finally(() => {
+            this.meditationEnding = false;
+          });
+      }
+    }
+    if (this.elapsed > this.nextUI) {
+      const falloff = (distance: number, radius: number) => Math.max(0, 1 - distance / radius);
+      this.audio.setLocation(
+        falloff(this.distance(BAMBOO), 22),
+        Math.max(
+          falloff(this.distance(LOTUS_LAKE), 24),
+          falloff(this.distance(INTERACTION_POINTS.lantern), 13),
+        ),
+        falloff(this.distance(INTERACTION_POINTS.altar), 9),
+        falloff(this.distance(MOONLIGHT), MOONLIGHT.radius + 4),
+      );
+    }
+    this.offerings.update(this.clock());
   }
   async enter(spec = this.network.spec) {
     // Finish audio startup before exposing controls. A late entrance walk must
     // never replace an action the player already selected after onboarding.
-    await this.audio.start();
+    if (readSetting('sansa-sound-enabled', '1') === '1')
+      try {
+        await this.audio.start();
+      } catch {
+        this.audio.setMuted(true);
+      }
     const joined = await this.changeRoom(spec);
     if (!joined) return false;
     this.controller.enabled = true;
     this.controller.setTarget(0, 11.5);
-    setState({ started: true, joined: true, sound: true });
+    setState({ started: true, joined: true, sound: !this.audio.muted });
     this.audio.bell();
     return true;
   }
@@ -548,12 +980,16 @@ export class TempleEngine {
       instance: 0,
     });
     if (!ack.ok || !ack.room) {
-      toast(ack.error || 'Chưa tạo được phòng.');
+      toast(ack.error || tr('Chưa tạo được phòng.'));
       return false;
     }
     return this.enter(ack.room);
   }
   async leave() {
+    this.stopRituals();
+    this.audio.setChant('off', null);
+    this.audio.setMuted(true);
+    this.clearRecords();
     await this.stand();
     await this.network.leave();
     this.bowLoop = false;
@@ -575,8 +1011,21 @@ export class TempleEngine {
     });
   }
   async interact(meditationOnly = false) {
-    if (this.seatId) {
+    const garden = this.nearRecordGarden();
+    if (!meditationOnly && garden && !this.seatId) {
+      setState({ panel: 'records', recordKind: garden, recordSlot: null });
+      return;
+    }
+    if (this.seatId || this.action === 'rest' || this.action.startsWith('dance-')) {
       await this.stand();
+      return;
+    }
+    if (!meditationOnly && this.nearPagoda()) {
+      await this.guideLap();
+      return;
+    }
+    if (!meditationOnly && this.nearMusic()) {
+      setState({ panel: 'practice' });
       return;
     }
     if (this.action === 'pray') {
@@ -606,9 +1055,9 @@ export class TempleEngine {
       (s) => !this.seats[s.id] && Math.hypot(s.x - this.controller.x, s.z - this.controller.z) < 1.8,
     );
     if (seat) await this.meditate(seat.id);
-    else toast('Đến gần bồ đoàn để ngồi thiền, hoặc trước tượng Phật để cầu nguyện.');
+    else toast(tr('Đến gần bồ đoàn để ngồi thiền, hoặc trước tượng Phật để cầu nguyện.'));
   }
-  async emote(action: 'pray' | 'wave') {
+  async emote(action: 'pray' | 'wave' | 'rest' | 'dance-sway' | 'dance-step') {
     if (!getState().joined || this.transitionBusy || this.action === 'bow') return;
     this.transitionBusy = true;
     try {
@@ -619,14 +1068,14 @@ export class TempleEngine {
       if (this.disposed || revision !== this.interactionRevision || !getState().joined) return;
       if (!positionAck.ok) {
         this.controller.enabled = true;
-        toast(positionAck.error || 'Chưa đồng bộ được vị trí.');
+        toast(positionAck.error || tr('Chưa đồng bộ được vị trí.'));
         return;
       }
       const ack = await this.network.request('action', { action });
       if (this.disposed || revision !== this.interactionRevision || !getState().joined) return;
       if (!ack.ok) {
         this.controller.enabled = true;
-        toast(ack.error || 'Chưa thể thực hiện.');
+        toast(ack.error || tr('Chưa thể thực hiện.'));
         return;
       }
       if (action === 'pray') this.controller.rotation = Math.PI;
@@ -645,14 +1094,14 @@ export class TempleEngine {
       const positionAck = await this.syncInteractionPose(revision);
       if (this.disposed || revision !== this.interactionRevision || !getState().joined) return;
       if (!positionAck.ok) {
-        toast(positionAck.error || 'Chưa đồng bộ được vị trí.');
+        toast(positionAck.error || tr('Chưa đồng bộ được vị trí.'));
         this.controller.enabled = true;
         return;
       }
       const ack = await this.network.interactWorld(kind);
       if (this.disposed || revision !== this.interactionRevision || !getState().joined) return;
       this.controller.enabled = true;
-      if (!ack.ok) toast(ack.error || 'Chưa thể tương tác.');
+      if (!ack.ok) toast(ack.error || tr('Chưa thể tương tác.'));
     } finally {
       this.transitionBusy = false;
     }
@@ -668,7 +1117,16 @@ export class TempleEngine {
     }).toString();
     return url.toString();
   }
+  private nearRecordGarden() {
+    const zone = LANDMARKS.find(
+      (p) =>
+        (p.id === 'wishes' || p.id === 'reflection') &&
+        Math.hypot(this.controller.x - p.x, this.controller.z - p.z) < 10,
+    );
+    return zone ? (zone.id === 'wishes' ? 'wish' : 'reflection') : null;
+  }
   setSound(enabled: boolean) {
+    saveSetting('sansa-sound-enabled', enabled ? '1' : '0');
     this.audio.setMuted(!enabled);
     setState({ sound: enabled });
   }
@@ -697,6 +1155,7 @@ export class TempleEngine {
   private async performRoomChange(spec: RoomSpec) {
     if (this.transitionBusy) return false;
     this.transitionBusy = true;
+    this.stopRituals();
     this.interactionRevision++;
     if (this.claimFinished) await this.claimFinished;
     this.bowLoop = false;
@@ -723,7 +1182,7 @@ export class TempleEngine {
         setState({ messages: historyAck.messages || [] });
         const worldHistory = await this.network.worldHistory();
         for (const event of worldHistory.events || []) this.worldEvent(event, true);
-        toast(`Đã vào phòng ${spec.room}.`);
+        toast(tr('Đã vào phòng {0}.', spec.room));
         setState({ joined: true });
       }
       return ack.ok;
@@ -780,11 +1239,13 @@ export class TempleEngine {
     if (this.controller.moving && !getState().started) setState({ started: true });
     if (this.action === 'bow') {
       if (Date.now() - this.actionAt >= BOW_DURATION) {
-        const bows = Math.min(108, getState().bows + 1);
+        const target = getState().bowTarget;
+        const bows = Math.min(target, getState().bows + 1);
         setState({ bows });
-        if (bows === 108) {
+        recordPractice({ bows: 1 });
+        if (bows === target) {
           this.audio.complete();
-          toast('108 lễ đã viên mãn. Xin giữ một tâm an lành.');
+          toast(target + t(' lễ đã viên mãn.', ' bows completed.', '회 절을 마쳤습니다.'));
           this.bowLoop = false;
         }
         if (this.bowLoop) this.beginBow();
@@ -795,13 +1256,21 @@ export class TempleEngine {
           this.network.action('idle');
         }
       }
-    } else if (this.action === 'greet' || this.action === 'wave' || this.action === 'pray') {
-      if (Date.now() - this.actionAt > (this.action === 'pray' ? 7000 : 2200)) {
+    } else if (['greet', 'wave', 'pray', 'incense', 'moktak'].includes(this.action)) {
+      const duration =
+        this.action === 'pray'
+          ? 7000
+          : this.action === 'incense'
+            ? 4000
+            : this.action === 'moktak'
+              ? 480
+              : 2200;
+      if (Date.now() - this.actionAt > duration) {
         this.setAction('idle');
         this.controller.enabled = true;
         this.network.action('idle');
       }
-    } else if (this.action !== 'sit')
+    } else if (this.action !== 'sit' && this.action !== 'rest' && !this.action.startsWith('dance-'))
       this.setAction(this.controller.moving ? (this.controller.running ? 'run' : 'walk') : 'idle');
     if (this.pendingSeat && !this.claiming) {
       const seat = SEATS.find((s) => s.id === this.pendingSeat)!;
@@ -811,7 +1280,7 @@ export class TempleEngine {
         setState({ pendingSeat: null });
       }
     }
-    if (this.action === 'sit') this.meditationTime += dt;
+    this.tickPractice(now);
     const targetY = groundHeight(this.controller.x, this.controller.z) + (this.action === 'sit' ? 0.15 : 0);
     this.local.group.position.set(
       this.controller.x,
@@ -827,7 +1296,11 @@ export class TempleEngine {
       avatar.setDetail(distance < 14);
       avatar.setLabelVisible(distance < 10 && !getState().hiddenIds.includes(data.id));
       avatar.group.position.lerp(
-        new THREE.Vector3(data.x, groundHeight(data.x, data.z) + (data.action === 'sit' ? 0.15 : 0), data.z),
+        this.remotePosition.set(
+          data.x,
+          groundHeight(data.x, data.z) + (data.action === 'sit' ? 0.15 : 0),
+          data.z,
+        ),
         alpha,
       );
       const diff = Math.atan2(
@@ -858,6 +1331,11 @@ export class TempleEngine {
       this.nextSend = this.elapsed + 0.08;
     }
     if (this.elapsed > this.nextUI) {
+      const lightX = 2 * Math.round(this.controller.x / 2),
+        lightZ = 2 * Math.round(this.controller.z / 2);
+      this.sun.target.position.set(lightX, 0, lightZ);
+      this.sun.position.set(lightX - 24, 36, lightZ + 18);
+      this.updateDaylight();
       const state = getState();
       const visited = LANDMARKS.filter(
         (p) => Math.hypot(this.controller.x - p.x, this.controller.z - p.z) < 4,
@@ -872,25 +1350,37 @@ export class TempleEngine {
         z: this.controller.z,
         meditationSeconds: Math.floor(this.meditationTime),
         visited: state.joined ? [...new Set([...state.visited, ...visited])] : state.visited,
-        interaction: this.seatId
-          ? 'Đứng dậy'
-          : this.action === 'pray'
-            ? 'Kết thúc cầu nguyện'
-            : closeAltar
-              ? 'Cầu nguyện'
-              : closeSeat
-                ? 'Ngồi thiền'
-                : Math.hypot(
-                      this.controller.x - INTERACTION_POINTS.bell.x,
-                      this.controller.z - INTERACTION_POINTS.bell.z,
-                    ) <= INTERACTION_POINTS.bell.radius
-                  ? 'Thỉnh chuông'
-                  : Math.hypot(
-                        this.controller.x - INTERACTION_POINTS.lantern.x,
-                        this.controller.z - INTERACTION_POINTS.lantern.z,
-                      ) <= INTERACTION_POINTS.lantern.radius
-                    ? 'Thả đèn hoa đăng'
-                    : '',
+        interaction: this.nearRecordGarden()
+          ? this.nearRecordGarden() === 'wish'
+            ? tr('Vườn đèn ước')
+            : tr('Sân suy ngẫm')
+          : this.seatId
+            ? tr('Đứng dậy')
+            : this.action === 'rest' || this.action.startsWith('dance-')
+              ? t('Kết thúc', 'Finish', '마침')
+              : this.nearPagoda()
+                ? this.guidedLap
+                  ? t('Dừng kinh hành', 'Stop walking', '탑돌이 중지')
+                  : t('Kinh hành', 'Walk around the pagoda', '탑돌이')
+                : this.nearMusic()
+                  ? t('Sân trăng', 'Moonlight courtyard', '달빛 마당')
+                  : this.action === 'pray'
+                    ? tr('Kết thúc cầu nguyện')
+                    : closeAltar
+                      ? tr('Cầu nguyện')
+                      : closeSeat
+                        ? tr('Ngồi thiền')
+                        : Math.hypot(
+                              this.controller.x - INTERACTION_POINTS.bell.x,
+                              this.controller.z - INTERACTION_POINTS.bell.z,
+                            ) <= INTERACTION_POINTS.bell.radius
+                          ? tr('Thỉnh chuông')
+                          : Math.hypot(
+                                this.controller.x - INTERACTION_POINTS.lantern.x,
+                                this.controller.z - INTERACTION_POINTS.lantern.z,
+                              ) <= INTERACTION_POINTS.lantern.radius
+                            ? tr('Thả đèn hoa đăng')
+                            : '',
       });
       this.nextUI = this.elapsed + 0.25;
     }
@@ -914,6 +1404,10 @@ export class TempleEngine {
     this.frame = requestAnimationFrame(this.tick);
   };
   dispose() {
+    window.removeEventListener('pagehide', this.finishPracticeOnExit);
+    clearInterval(this.ceremonyTimer);
+    this.setAction('idle');
+    this.offerings.dispose();
     this.disposed = true;
     this.interactionRevision++;
     cancelAnimationFrame(this.frame);

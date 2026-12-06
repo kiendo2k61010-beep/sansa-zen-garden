@@ -16,6 +16,31 @@ export interface NetworkOptions {
   url?: string;
 }
 export type PoseAck = Ack & { corrected?: boolean };
+type SnapshotFrame = Snapshot & { removed?: string[]; motion?: [string, number, number, number][] };
+function tabSession() {
+  const newId = () =>
+    Array.from(crypto.getRandomValues(new Uint8Array(24)), (byte) => byte.toString(16).padStart(2, '0')).join(
+      '',
+    );
+  if (typeof window === 'undefined') return newId();
+  try {
+    // A fresh tab can inherit opener storage. Only reloads and history restores reuse identity.
+    const navigation = performance.getEntriesByType('navigation')[0] as
+      PerformanceNavigationTiming | undefined;
+    const previous = sessionStorage.getItem('sansa.tab-session');
+    if (
+      previous &&
+      /^[a-f0-9]{48}$/.test(previous) &&
+      (navigation?.type === 'reload' || navigation?.type === 'back_forward')
+    )
+      return previous;
+    const id = newId();
+    sessionStorage.setItem('sansa.tab-session', id);
+    return id;
+  } catch {
+    return newId();
+  }
+}
 export class TempleNetwork {
   socket: Socket;
   joined = false;
@@ -23,12 +48,9 @@ export class TempleNetwork {
   name: string;
   color: string;
   avatar: AvatarStyle;
-  readonly sessionId =
-    typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID()
-      : Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-          byte.toString(16).padStart(2, '0'),
-        ).join('');
+  readonly sessionId = tabSession();
+  private travelling = false;
+  private joiningFrames: SnapshotFrame[] = [];
   private revision = 0;
   private lastSnapshot: Snapshot | null = null;
   private disposed = false;
@@ -86,6 +108,8 @@ export class TempleNetwork {
         this.handlers.snapshot(s);
       }
     });
+    this.socket.on('snapshot:full', (frame: Snapshot) => this.receiveFrame(frame));
+    this.socket.on('snapshot:delta', (frame: SnapshotFrame) => this.receiveFrame(frame));
     this.socket.on('greet', handlers.greet);
     this.socket.on('server:full', () =>
       handlers.error('Máy chủ đang đông. Hãy thử kết nối lại sau một lúc.'),
@@ -134,6 +158,41 @@ export class TempleNetwork {
     }
     this.socket.connect();
   }
+  private receiveFrame(frame: SnapshotFrame) {
+    // Socket.IO can deliver ACK plus subsequent room changes in one browser task.
+    // Retain those changes until the join promise installs its base snapshot.
+    if (this.joining) {
+      if (this.joiningFrames.length >= 256) this.joiningFrames.shift();
+      this.joiningFrames.push(frame);
+      return;
+    }
+    if (
+      !this.joined ||
+      !this.lastSnapshot ||
+      frame.room.key !== this.lastSnapshot.room.key ||
+      frame.serverTime < this.lastSnapshot.serverTime
+    )
+      return;
+    let next = frame.players;
+    if (frame.removed) {
+      const players = new Map(this.lastSnapshot.players.map((p) => [p.id, p]));
+      for (const id of frame.removed) players.delete(id);
+      for (const p of frame.players) players.set(p.id, p);
+      for (const [id, x, z, rotation] of frame.motion ?? []) {
+        const old = players.get(id);
+        if (old) players.set(id, { ...old, x, z, rotation });
+      }
+      next = [...players.values()];
+    }
+    this.lastSnapshot = {
+      selfId: this.lastSnapshot.selfId,
+      players: next,
+      room: frame.room,
+      seats: frame.seats,
+      serverTime: frame.serverTime,
+    };
+    this.handlers.snapshot(this.lastSnapshot);
+  }
   async join(spec = this.spec) {
     if (this.joining) return { ok: false, error: 'Đang vào phòng. Vui lòng chờ một chút.' } as Ack;
     const revision = ++this.revision,
@@ -142,6 +201,7 @@ export class TempleNetwork {
       wasJoined = this.joined;
     this.wantsJoin = true;
     this.joining = true;
+    this.joiningFrames = [];
     this.spec = spec;
     this.joined = false;
     this.resetPoses();
@@ -155,6 +215,7 @@ export class TempleNetwork {
       color: this.color,
       avatar: this.avatar,
       sessionId: this.sessionId,
+      snapshotDelta: true,
     });
     if (revision !== this.revision || this.disposed)
       return { ok: false, error: 'Thao tác đã được thay thế.' } as Ack;
@@ -178,6 +239,8 @@ export class TempleNetwork {
       this.handlers.status('offline');
       this.handlers.error(ack.error || 'Chưa thể vào phòng. Bạn vẫn có thể khám phá một mình.');
     }
+    for (const frame of this.joiningFrames) this.receiveFrame(frame);
+    this.joiningFrames = [];
     return ack;
   }
   private whenConnected(): Promise<void> {
@@ -212,6 +275,28 @@ export class TempleNetwork {
   }
   worldHistory() {
     return this.request('world:history', {});
+  }
+  async travel(landmark: string): Promise<Ack> {
+    if (this.travelling || !this.joined) return { ok: false, error: 'Chưa thể di chuyển.' };
+    const revision = this.revision;
+    this.travelling = true;
+    this.resetPoses();
+    try {
+      const ack = await this.request('travel', { landmark });
+      if (this.revision !== revision || !this.joined)
+        return { ok: false, error: 'Phiên di chuyển đã thay đổi.' };
+      const state = ack.snapshot;
+      if (ack.ok && state) {
+        this.lastSnapshot = state;
+        this.anchorPosition(state);
+        const self = state.players.find((player) => player.id === state.selfId);
+        if (self) this.handlers.correction?.(self);
+        this.handlers.snapshot(state);
+      } else if (this.lastSnapshot) this.anchorPosition(this.lastSnapshot);
+      return ack;
+    } finally {
+      this.travelling = false;
+    }
   }
   async leave() {
     this.revision++;
@@ -256,7 +341,7 @@ export class TempleNetwork {
     return new Promise((resolve) => this.queuePose(pose, resolve));
   }
   private queuePose(pose: Pose, resolve?: (ack: PoseAck) => void) {
-    if (!this.joined || !this.socket.connected) {
+    if (!this.joined || !this.socket.connected || this.travelling) {
       resolve?.({ ok: false, error: 'Máy chủ chưa kết nối.' });
       return;
     }

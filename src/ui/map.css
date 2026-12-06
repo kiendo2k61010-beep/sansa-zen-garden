@@ -1,0 +1,39 @@
+.temple-app .minimap.expanded {
+  width: min(420px, calc(100vw - 32px), calc((100dvh - 220px) * 1.12));
+  min-width: min(240px, calc(100vw - 24px));
+  max-height: calc(100dvh - 140px);
+  overflow: auto;
+}
+.map-route {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.55rem 0.15rem 0.15rem;
+  font-size: 0.72rem;
+}
+.map-route label,
+.map-route > div {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.map-route select {
+  min-width: 0;
+  flex: 1;
+  padding: 0.35rem;
+  color: inherit;
+  background: #fcfaef;
+  border: 1px solid #cec8b3;
+  border-radius: 0.25rem;
+  font: inherit;
+}
+.map-route button {
+  background: #5e6b53;
+  color: #fff9e6;
+  border-radius: 0.25rem;
+  padding: 0.4rem 0.65rem;
+}
+@media (max-width: 700px) {
+  .temple-app .minimap.expanded {
+    width: min(340px, calc(100vw - 24px), calc((100dvh - 215px) * 1.1));
+  }
+}

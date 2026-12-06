@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { groundHeight, type WorldInteractionKind } from '../../shared/world';
+import { PINES, terrainHeight } from '../../shared/village';
 import {
   bake,
   beam,
@@ -248,7 +249,7 @@ export function createGardens() {
   const source = new THREE.Group(),
     living = new THREE.Group(),
     ground = new THREE.Group();
-  const lawn = material('#a6b18b'),
+  const lawn = material('#ffffff'),
     moss = material('#8e9f78'),
     earth = material('#7e8a69');
   const pebble = surfaceMaterial('#a7b2a1', 'stone'),
@@ -265,14 +266,32 @@ export function createGardens() {
     transparent: true,
     opacity: 0.88,
   });
-  const floor = shape(
-    ground,
-    new THREE.PlaneGeometry(180, 180),
-    lawn,
-    [0, -0.025, 0],
-    [1, 1, 1],
-    [-Math.PI / 2, 0, 0],
-  );
+  lawn.vertexColors = true;
+  const terrain = new THREE.PlaneGeometry(220, 180, 110, 180).rotateX(-Math.PI / 2);
+  const vertices = terrain.attributes.position;
+  const tones = new Float32Array(vertices.count * 3);
+  const loam = new THREE.Color('#7d9374'),
+    straw = new THREE.Color('#a5af83'),
+    tone = new THREE.Color();
+  for (let i = 0; i < vertices.count; i++) {
+    const x = vertices.getX(i),
+      z = vertices.getZ(i);
+    vertices.setY(i, terrainHeight(x, z));
+    const variation =
+      0.44 +
+      0.19 * Math.sin(x * 0.14 + z * 0.085) +
+      0.14 * Math.sin(z * 0.23 - x * 0.035) +
+      0.11 * Math.sin(x * 0.59 + Math.cos(z * 0.31) * 2.6);
+    tone.copy(loam).lerp(straw, variation);
+    for (const pine of PINES) {
+      const gap = (x - pine.x) ** 2 + (z - pine.z) ** 2;
+      if (gap < 7) tone.multiplyScalar(0.76 + 0.24 * Math.min(1, gap / 7));
+    }
+    tone.toArray(tones, i * 3);
+  }
+  terrain.setAttribute('color', new THREE.BufferAttribute(tones, 3));
+  terrain.computeVertexNormals();
+  const floor = shape(ground, terrain, lawn, [0, -0.025, 0], [1, 1, 1], [0, 0, 0]);
   floor.userData.ground = true;
   floor.castShadow = false;
   // Broad moss islands add quiet color variation to the garden floor.
@@ -354,7 +373,7 @@ export function createGardens() {
       explorationClearing(x, z)
     )
       continue;
-    const size = 0.25 + rand() * 0.7;
+    const size = 0.09 + rand() * 0.2;
     const rock = shape(
       source,
       new THREE.DodecahedronGeometry(1, 0),
@@ -540,23 +559,7 @@ export function createGardens() {
       ellipsoid(source, mats.stone, [x, 2.16, z], [0.12, 0.14, 0.12]);
     }
   // Perimeter conifers are instanced by component. Their staggered tiers keep a varied silhouette.
-  const treePositions: { x: number; z: number; s: number }[] = [];
-  for (let i = 0; i < 100; i++) {
-    const a = (i / 100) * Math.PI * 2,
-      r = 33 + rand() * 16;
-    const x = Math.cos(a) * r,
-      z = Math.sin(a) * r - 6,
-      s = 1 + rand() * 1.3;
-    // Keep the fair's south-east follow-camera sight line free of large pine crowns.
-    if (!(x > -30 && x < -6 && z > 22 && z < 44)) treePositions.push({ x, z, s });
-  }
-  for (let i = 0; i < 20; i++) {
-    const side = i % 2 === 0 ? -1 : 1;
-    const x = side * (26 + rand() * 5),
-      z = -21 + rand() * 46;
-    if (!explorationClearing(x, z) && !(x > -30 && x < -6 && z > 22 && z < 44))
-      treePositions.push({ x, z, s: 0.8 + rand() * 0.9 });
-  }
+  const treePositions = PINES;
   const trunks = new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.14, 0.24, 1, 7),
     mats.woodDark,
@@ -565,7 +568,7 @@ export function createGardens() {
   const crowns = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 7), pine, treePositions.length * 4);
   const dummy = new THREE.Object3D();
   treePositions.forEach((t, i) => {
-    dummy.position.set(t.x, t.s * 2.2, t.z);
+    dummy.position.set(t.x, terrainHeight(t.x, t.z) + t.s * 2.2, t.z);
     dummy.scale.set(t.s, t.s * 4.4, t.s);
     dummy.rotation.set(0, 0, 0);
     dummy.updateMatrix();
@@ -662,7 +665,7 @@ export function createGardens() {
     const mountainMat = material(['#7e9988', '#93a99b', '#a8b6a5'][layer]);
     for (let i = 0; i < 15; i++) {
       const a = (i / 15) * Math.PI * 2,
-        r = 55 + layer * 20 + rand() * 9,
+        r = 120 + layer * 16 + rand() * 9,
         height = 10 + rand() * 16 + layer * 4;
       const g = new THREE.ConeGeometry(1, 1, 7, 2);
       const pos = g.attributes.position;
@@ -767,8 +770,8 @@ export function createGardens() {
   const crownBounds = treePositions.map(
     ({ x, z, s }) =>
       new THREE.Box3(
-        new THREE.Vector3(x - s * 1.9 - 0.6, s * 1.5 - 0.6, z - s * 1.9 - 0.6),
-        new THREE.Vector3(x + s * 1.9 + 0.6, s * 7 + 0.6, z + s * 1.9 + 0.6),
+        new THREE.Vector3(x - s * 1.9 - 0.6, terrainHeight(x, z) + s * 1.5 - 0.6, z - s * 1.9 - 0.6),
+        new THREE.Vector3(x + s * 1.9 + 0.6, terrainHeight(x, z) + s * 7 + 0.6, z + s * 1.9 + 0.6),
       ),
   );
   const crownColors = [new THREE.Color('#526f58'), new THREE.Color('#668166')];
@@ -786,7 +789,11 @@ export function createGardens() {
       const mesh = close ? crowns : farCrowns,
         tiers = close ? 4 : 2;
       for (let k = 0; k < tiers; k++) {
-        dummy.position.set(t.x, t.s * (close ? 2.8 + k * 0.95 : 3.15 + k * 1.65), t.z);
+        dummy.position.set(
+          t.x,
+          terrainHeight(t.x, t.z) + t.s * (close ? 2.8 + k * 0.95 : 3.15 + k * 1.65),
+          t.z,
+        );
         const width = t.s * (close ? 1.9 - k * 0.3 : 1.85 - k * 0.55);
         dummy.scale.set(width, t.s * (close ? 2.6 : 3.3), width);
         dummy.rotation.set(0, index * 0.7 + k * 0.3, 0);

@@ -1,3 +1,4 @@
+import { tr } from '../i18n';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowUpRight,
@@ -31,8 +32,31 @@ import {
 } from 'lucide-react';
 import type { TempleEngine } from '../scene/engine';
 import { Onboarding, Social, PeoplePanel, InventoryPanel, MiniMap, TouchControls } from './Experience';
-import { getState, setState, toast, useGame, type Panel } from '../state';
+import { getState, setState, toast, useGame, saveSetting, type Panel } from '../state';
 import type { RoomInfo } from '../../shared/world';
+import { languages, setLanguage, useLocale, t, type Language } from '../i18n';
+import { PracticePanel, RitualMixer } from './Practice';
+import { readJournal } from '../practice';
+import { RecordsPanel } from './Records';
+import type { DayMode } from '../scene/daylight';
+
+export function LanguagePicker() {
+  const { lang } = useLocale();
+  return (
+    <select
+      className="language-picker"
+      aria-label={t('Ngôn ngữ', 'Language', '언어')}
+      value={lang}
+      onChange={(event) => setLanguage(event.target.value as Language)}
+    >
+      {Object.entries(languages).map(([code, label]) => (
+        <option key={code} value={code}>
+          {label}
+        </option>
+      ))}
+    </select>
+  );
+}
 
 function Lotus({ size = 24 }: { size?: number }) {
   return (
@@ -87,25 +111,30 @@ function IconButton({
 }
 
 export default function App() {
+  useLocale();
   const host = useRef<HTMLDivElement>(null),
     engine = useRef<TempleEngine | null>(null),
     game = useGame();
   const [fullscreen, setFullscreen] = useState(false);
+  const onStage = game.joined && !!engine.current?.nearMusic();
+  const dancing = game.action === 'dance-step' || game.action === 'dance-sway';
   useEffect(() => {
     let cancelled = false;
     const timer = setTimeout(async () => {
       if (cancelled || !host.current) return;
       try {
-        setState({ loading: 5, loadingLabel: 'Đang tải bộ dựng cảnh' });
+        setState({ loading: 5, loadingLabel: tr('Đang tải bộ dựng cảnh') });
         const { TempleEngine } = await import('../scene/engine');
         await document.fonts.ready;
         if (cancelled || !host.current) return;
-        setState({ loading: 20, loadingLabel: 'Đã tải mã và phông chữ' });
+        setState({ loading: 20, loadingLabel: tr('Đã tải mã và phông chữ') });
         engine.current = new TempleEngine(host.current);
       } catch (err) {
         console.error(err);
         setState({
-          error: 'Không thể khởi tạo cảnh 3D. Hãy bật tăng tốc đồ họa trong trình duyệt rồi tải lại trang.',
+          error: tr(
+            'Không thể khởi tạo cảnh 3D. Hãy bật tăng tốc đồ họa trong trình duyệt rồi tải lại trang.',
+          ),
         });
       }
     }, 50);
@@ -124,16 +153,16 @@ export default function App() {
     const p = document.fullscreenElement
       ? document.exitFullscreen()
       : document.documentElement.requestFullscreen?.();
-    p?.catch(() => toast('Trình duyệt này chưa hỗ trợ chế độ toàn màn hình.'));
+    p?.catch(() => toast(tr('Trình duyệt này chưa hỗ trợ chế độ toàn màn hình.')));
   };
   const share = async () => {
     const url = engine.current?.inviteLink() || location.href;
     try {
       await navigator.clipboard.writeText(url);
-      toast('Đã sao chép đường dẫn phòng.');
+      toast(tr('Đã sao chép đường dẫn phòng.'));
     } catch {
       setState({ panel: 'rooms' });
-      toast('Chọn và sao chép liên kết trong bảng phòng.');
+      toast(tr('Chọn và sao chép liên kết trong bảng phòng.'));
     }
   };
   return (
@@ -148,7 +177,7 @@ export default function App() {
             e.preventDefault();
             engine.current?.resetCamera();
           }}
-          aria-label="An Nhiên — đưa góc nhìn về ban đầu"
+          aria-label={tr('An Nhiên — đưa góc nhìn về ban đầu')}
         >
           <span className="brand-symbol">
             <Lotus size={38} />
@@ -161,7 +190,7 @@ export default function App() {
           </span>
         </a>
         <div className="room-pill">
-          <button onClick={() => toggle('rooms')} aria-label="Chọn phòng">
+          <button onClick={() => toggle('rooms')} aria-label={tr('Chọn phòng')}>
             <span className={`status-dot ${game.status === 'online' ? 'live' : ''}`} />
             <span>{roomNames[game.room.room] || game.room.room}</span>
             <ChevronDown size={14} />
@@ -172,48 +201,29 @@ export default function App() {
             {game.status === 'online'
               ? `${game.online} / ${game.room.capacity}`
               : game.status === 'connecting'
-                ? 'Đang kết nối'
-                : 'Mất kết nối'}
+                ? tr('Đang kết nối')
+                : tr('Mất kết nối')}
           </span>
         </div>
         <div className="top-actions">
-          <IconButton label="Chia sẻ phòng" onClick={share}>
+          <IconButton label={tr('Chia sẻ phòng')} onClick={share}>
             <Share2 size={18} />
           </IconButton>
-          <IconButton label="Hướng dẫn" onClick={() => toggle('help')} active={game.panel === 'help'}>
+          <IconButton label={tr('Hướng dẫn')} onClick={() => toggle('help')} active={game.panel === 'help'}>
             <CircleHelp size={19} />
           </IconButton>
-          <IconButton label="Cài đặt" onClick={() => toggle('settings')} active={game.panel === 'settings'}>
+          <IconButton
+            label={tr('Cài đặt')}
+            onClick={() => toggle('settings')}
+            active={game.panel === 'settings'}
+          >
             <Settings2 size={19} />
           </IconButton>
-          <IconButton label={fullscreen ? 'Thoát toàn màn hình' : 'Toàn màn hình'} onClick={full}>
+          <IconButton label={fullscreen ? tr('Thoát toàn màn hình') : tr('Toàn màn hình')} onClick={full}>
             {fullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
           </IconButton>
         </div>
       </header>
-      <section className={`intro ${game.started ? 'quiet' : ''}`} aria-label="Lời chào">
-        <div className="eyebrow">
-          <span />
-          MỘT KHOẢNG LẶNG CHO TÂM
-        </div>
-        <h1>
-          Trở về
-          <br />
-          với <em>an nhiên.</em>
-        </h1>
-        <p>
-          Bỏ lại những vội vàng.
-          <br />
-          Chỉ cần có mặt, và thở.
-        </p>
-        <div className="weather">
-          <Leaf size={13} />
-          <span>Nắng nhẹ</span>
-          <i>·</i>
-          <Wind size={14} />
-          <span>Gió êm</span>
-        </div>
-      </section>
       <div className="toast" role="status" aria-live="polite" data-visible={!!game.toast}>
         <Lotus size={22} />
         {game.toast}
@@ -221,21 +231,7 @@ export default function App() {
       {game.status === 'offline' && (
         <div className="offline-note">
           <span className="status-dot" />
-          Mất kết nối · Đang thử kết nối lại
-        </div>
-      )}
-      {false && !game.started && game.ready && !game.panel && (
-        <div className="welcome-card">
-          <span className="tiny-overline">CHÀO BẠN, {game.name.toLocaleUpperCase('vi')}</span>
-          <p>
-            Một bước chân nhẹ.
-            <br />
-            Một ngày bình yên hơn.
-          </p>
-          <button className="primary" onClick={() => void engine.current?.enter()}>
-            Bước vào sân chùa <ArrowUpRight size={17} />
-          </button>
-          <small>Âm thanh thiên nhiên sẽ được bật</small>
+          {tr('Mất kết nối · Đang thử kết nối lại')}
         </div>
       )}
       {game.seated && !game.panel && (
@@ -243,31 +239,31 @@ export default function App() {
           <div className="breath-orbit">
             <Lotus size={34} />
           </div>
-          <span className="tiny-overline">TRỞ VỀ VỚI HƠI THỞ</span>
-          <h2>Hít vào. Thở ra.</h2>
-          <p>Không cần vội. Bạn đang ở đây.</p>
+          <span className="tiny-overline">{tr('TRỞ VỀ VỚI HƠI THỞ')}</span>
+          <h2>{tr('Hít vào. Thở ra.')}</h2>
+          <p>{tr('Không cần vội. Bạn đang ở đây.')}</p>
           <strong className="timer">{formatTime(game.meditationSeconds)}</strong>
           <button className="text-button" onClick={() => void engine.current?.stand()}>
-            Đứng dậy <ArrowUpRight size={14} />
+            {tr('Đứng dậy')} <ArrowUpRight size={14} />
           </button>
         </section>
       )}
       {(game.bows > 0 || game.action === 'bow') && game.panel !== 'beads' && (
         <div className="bow-progress">
-          <span className="tiny-overline">108 LỄ AN LÀNH</span>
+          <span className="tiny-overline">{t('LỄ PHẬT', 'BOWING', '절 수행')}</span>
           <strong>
             {game.bows}
-            <span>/108</span>
+            <span>/{game.bowTarget}</span>
           </strong>
           <div className="progress-track">
-            <i style={{ width: `${(game.bows / 108) * 100}%` }} />
+            <i style={{ width: `${(game.bows / game.bowTarget) * 100}%` }} />
           </div>
           <span>
             {game.action === 'bow'
               ? game.bowRunning
-                ? 'Đang lễ Phật'
-                : 'Dừng sau lượt này'
-              : 'Đã hoàn tất lượt hiện tại'}
+                ? tr('Đang lễ Phật')
+                : tr('Dừng sau lượt này')
+              : tr('Đã hoàn tất lượt hiện tại')}
           </span>
         </div>
       )}
@@ -276,17 +272,23 @@ export default function App() {
           className={`side-panel panel-${game.panel}`}
           aria-label={
             {
-              rooms: 'Các phòng thiền',
-              audio: 'Âm thanh',
-              beads: 'Chuỗi 108 hạt',
-              settings: 'Cài đặt',
-              help: 'Hướng dẫn',
-              people: 'Người đang có mặt',
-              inventory: 'Hành trang',
+              rooms: tr('Các phòng thiền'),
+              audio: tr('Âm thanh'),
+              beads: tr('Chuỗi 108 hạt'),
+              settings: tr('Cài đặt'),
+              help: tr('Hướng dẫn'),
+              people: tr('Người đang có mặt'),
+              inventory: tr('Hành trang'),
+              practice: t('Sổ thực hành', 'Practice journal', '수행 일지'),
+              records: t('Sổ lưu bút', 'Garden book', '방명록'),
             }[game.panel]
           }
         >
-          <button className="panel-close" aria-label="Đóng bảng" onClick={() => setState({ panel: null })}>
+          <button
+            className="panel-close"
+            aria-label={tr('Đóng bảng')}
+            onClick={() => setState({ panel: null })}
+          >
             <X size={19} />
           </button>
           {game.panel === 'rooms' ? (
@@ -301,66 +303,75 @@ export default function App() {
             <PeoplePanel engine={engine.current} />
           ) : game.panel === 'inventory' ? (
             <InventoryPanel engine={engine.current} />
+          ) : game.panel === 'practice' ? (
+            <PracticePanel engine={engine.current} />
+          ) : game.panel === 'records' && engine.current ? (
+            <RecordsPanel key={game.room.key} engine={engine.current} />
           ) : (
             <HelpPanel />
           )}
         </aside>
       )}
-      <div className="bottom-left legacy-location">
-        <button className="location-label" onClick={() => void engine.current?.navigate(0, 14)}>
-          <MapPin size={15} />
-          <span>
-            {Math.abs(game.x) < 10.5 && game.z < 9 ? 'Chính điện' : 'Sân chùa'}
-            <small>THIỀN VIỆN AN NHIÊN</small>
-          </span>
-        </button>
-        <div className="compass" title="Phía tượng Phật là hướng Bắc">
-          N<span>⌖</span>
-        </div>
-      </div>
       <div className="bottom-center">
         <div className="control-hint">
-          <span>W A S D</span> bước đi <i>·</i> <span>SHIFT</span> chạy <i>·</i> <span>E / F</span> tương tác{' '}
-          <i>·</i> Kéo để nhìn
+          <span>W A S D</span> {tr('bước đi')} <i>·</i> <span>SHIFT</span> {tr('chạy')} <i>·</i>{' '}
+          <span>E / F</span> {tr('tương tác')} <i>·</i> {tr('Kéo để nhìn')}
         </div>
-        <nav className="action-bar" aria-label="Thực hành">
+        <nav className="action-bar" aria-label={tr('Thực hành')}>
           <ActionButton
-            label={game.seated ? 'Đứng dậy' : game.pendingSeat ? 'Đang đến…' : 'Ngồi thiền'}
+            label={game.seated ? tr('Đứng dậy') : game.pendingSeat ? tr('Đang đến…') : tr('Ngồi thiền')}
             active={!!game.seated || !!game.pendingSeat}
             onClick={() => void engine.current?.meditate()}
             icon={<Lotus size={27} />}
           />
           <ActionButton
-            label={game.action === 'bow' ? (game.bowRunning ? 'Dừng lễ' : 'Tiếp tục') : 'Lễ Phật'}
-            active={game.action === 'bow'}
-            onClick={() => void engine.current?.bow()}
+            label={
+              onStage
+                ? dancing
+                  ? t('Dừng múa', 'Stop dancing', '춤 멈추기')
+                  : t('Múa', 'Dance', '춤추기')
+                : game.action === 'bow'
+                  ? game.bowRunning
+                    ? tr('Dừng lễ')
+                    : tr('Tiếp tục')
+                  : tr('Lễ Phật')
+            }
+            active={onStage ? dancing : game.action === 'bow'}
+            onClick={() => void engine.current?.primaryRitual()}
             icon={
-              game.action === 'bow' ? game.bowRunning ? <Pause size={22} /> : <Play size={22} /> : <BowIcon />
+              onStage ? (
+                <Music2 size={22} />
+              ) : game.action === 'bow' ? (
+                game.bowRunning ? (
+                  <Pause size={22} />
+                ) : (
+                  <Play size={22} />
+                )
+              ) : (
+                <BowIcon />
+              )
             }
           />
           <ActionButton
-            label="Chắp tay"
+            label={tr('Chắp tay')}
             active={game.action === 'greet'}
             onClick={() => void engine.current?.greet()}
             icon={<Hand size={23} />}
           />
           <span className="action-divider" />
           <ActionButton
-            label="Chuỗi hạt"
+            label={tr('Chuỗi hạt')}
             active={game.panel === 'beads'}
             onClick={() => toggle('beads')}
             icon={<BeadsIcon />}
           />
           <ActionButton
-            label="Âm thanh"
+            label={tr('Âm thanh')}
             active={game.panel === 'audio'}
             onClick={() => toggle('audio')}
             icon={game.sound ? <Volume2 size={23} /> : <VolumeX size={23} />}
           />
         </nav>
-        <div className="bottom-caption">
-          <span />Ở đây, chỉ có giây phút này.
-        </div>
       </div>
       {game.joined && (
         <>
@@ -376,16 +387,20 @@ export default function App() {
         </>
       )}
       {!game.joined && game.ready && <Onboarding engine={engine.current} />}
+      {!game.joined && game.ready && (
+        <div className="lobby-language">
+          <LanguagePicker />
+        </div>
+      )}
       <div className="bottom-right">
         <button
           className="view-button"
           onClick={() => engine.current?.resetCamera()}
-          title="Đưa camera về góc ban đầu"
+          title={tr('Đưa camera về góc ban đầu')}
         >
           <Expand size={17} />
-          <span>Góc nhìn</span>
+          <span>{tr('Góc nhìn')}</span>
         </button>
-        <small>AN NHIÊN · MỘT CHỐN ĐỂ TRỞ VỀ</small>
       </div>
       {!game.ready && !game.error && (
         <div className="loading-screen">
@@ -401,10 +416,10 @@ export default function App() {
       {game.error && (
         <div className="error-screen" role="alert">
           <Lotus size={50} />
-          <h2>Một chút gián đoạn</h2>
+          <h2>{tr('Một chút gián đoạn')}</h2>
           <p>{game.error}</p>
           <button className="primary" onClick={() => location.reload()}>
-            Tải lại trang <RotateCcw size={17} />
+            {tr('Tải lại trang')} <RotateCcw size={17} />
           </button>
         </div>
       )}
@@ -499,7 +514,7 @@ function RoomPanel({ engine, share }: { engine: TempleEngine | null; share: () =
           setError('');
         })
         .catch((e) => {
-          if (e.name !== 'AbortError') setError('Chưa lấy được danh sách phòng từ máy chủ.');
+          if (e.name !== 'AbortError') setError(tr('Chưa lấy được danh sách phòng từ máy chủ.'));
         });
     void refresh();
     const timer = setInterval(refresh, 4000);
@@ -517,9 +532,9 @@ function RoomPanel({ engine, share }: { engine: TempleEngine | null; share: () =
   return (
     <>
       <PanelHeading
-        kicker="CÙNG NHAU HIỆN DIỆN"
-        title="Một chốn an lành"
-        description="Chọn một phòng, mời một người bạn cùng ngồi lại."
+        kicker={tr('CÙNG NHAU HIỆN DIỆN')}
+        title={tr('Một chốn an lành')}
+        description={tr('Chọn một phòng, mời một người bạn cùng ngồi lại.')}
       />
       <div className="room-list">
         {rooms.map((room, i) => (
@@ -535,8 +550,8 @@ function RoomPanel({ engine, share }: { engine: TempleEngine | null; share: () =
             <span>
               <strong>{roomNames[room.room] || room.room}</strong>
               <small>
-                {room.instance > 0 ? `Nhánh ${room.instance} · ` : ''}
-                {room.count}/{room.capacity} người đang có mặt
+                {room.instance > 0 ? tr('Nhánh {0} · ', room.instance) : ''}
+                {room.count}/{room.capacity} {tr('người đang có mặt')}
               </small>
             </span>
             {room.key === game.room.key ? <Check size={17} /> : <ArrowUpRight size={17} />}
@@ -552,19 +567,19 @@ function RoomPanel({ engine, share }: { engine: TempleEngine | null; share: () =
         }}
       >
         <label>
-          Vào phòng công khai theo tên
+          {tr('Vào phòng công khai theo tên')}
           <input
             value={custom}
             onChange={(e) => setCustom(e.target.value.replace(/[^a-zA-Z0-9_-]/g, ''))}
-            placeholder="Ví dụ: sen-hong"
+            placeholder={tr('Ví dụ: sen-hong')}
             maxLength={40}
           />
         </label>
         <div className="form-row">
           <label>
-            Nhánh
+            {tr('Nhánh')}
             <input
-              aria-label="Nhánh phòng"
+              aria-label={tr('Nhánh phòng')}
               type="number"
               min={0}
               max={999}
@@ -573,7 +588,7 @@ function RoomPanel({ engine, share }: { engine: TempleEngine | null; share: () =
             />
           </label>
           <label>
-            Nhóm vùng
+            {tr('Nhóm vùng')}
             <select value={region} onChange={(e) => setRegion(e.target.value)}>
               {Array.from(new Set(['apac', 'eu', 'us', game.room.region])).map((r) => (
                 <option key={r}>{r}</option>
@@ -582,34 +597,36 @@ function RoomPanel({ engine, share }: { engine: TempleEngine | null; share: () =
           </label>
         </div>
         <button className="primary" disabled={!custom || joining}>
-          Vào phòng <DoorOpen size={16} />
+          {tr('Vào phòng')} <DoorOpen size={16} />
         </button>
       </form>
       <div className="room-management">
         <button className="secondary" disabled={joining} onClick={() => void engine?.createRoom('private')}>
-          Tạo phòng riêng có link mời
+          {tr('Tạo phòng riêng có link mời')}
         </button>
         <button
           className="text-button"
           onClick={() => void engine?.changeRoom({ room: 'an-nhien', instance: 0, region: 'apac' })}
         >
-          Trở về phòng chính
+          {tr('Trở về phòng chính')}
         </button>
         <button className="text-button" onClick={() => void engine?.leave()}>
-          Rời chùa · về màn hình chào
+          {tr('Rời chùa · về màn hình chào')}
         </button>
       </div>
       <div className="share-box">
         <label>
-          Liên kết phòng hiện tại
+          {tr('Liên kết phòng hiện tại')}
           <input readOnly value={shareLink.toString()} onFocus={(e) => e.target.select()} />
         </label>
         <button className="text-button" onClick={share}>
-          <Link size={15} /> Sao chép liên kết
+          <Link size={15} /> {tr('Sao chép liên kết')}
         </button>
       </div>
       <p className="footnote">
-        Nhóm vùng phân tách các phòng trên máy chủ hiện tại; chưa phải máy chủ đặt tại từng vùng địa lý.
+        {tr(
+          'Nhóm vùng phân tách các phòng trên máy chủ hiện tại; chưa phải máy chủ đặt tại từng vùng địa lý.',
+        )}
       </p>
     </>
   );
@@ -626,22 +643,22 @@ function AudioPanel({ engine }: { engine: TempleEngine | null }) {
   return (
     <>
       <PanelHeading
-        kicker="LẮNG NGHE KHOẢNG LẶNG"
-        title="Thanh âm an lành"
-        description="Một chút thiên nhiên, vừa đủ để trở về."
+        kicker={tr('LẮNG NGHE KHOẢNG LẶNG')}
+        title={tr('Thanh âm an lành')}
+        description={tr('Một chút thiên nhiên, vừa đủ để trở về.')}
       />
       <button
         className={`sound-master ${game.sound ? 'on' : ''}`}
         onClick={() => engine?.setSound(!game.sound)}
       >
         {game.sound ? <Volume2 size={23} /> : <VolumeX size={23} />}
-        <span>{game.sound ? 'Âm thanh đang bật' : 'Bật âm thanh'}</span>
+        <span>{game.sound ? tr('Âm thanh đang bật') : tr('Bật âm thanh')}</span>
         <span className={`switch ${game.sound ? 'on' : ''}`} />
       </button>
       <label className="volume-label">
-        Âm lượng <span>{Math.round(game.volume * 100)}%</span>
+        {tr('Âm lượng')} <span>{Math.round(game.volume * 100)}%</span>
         <input
-          aria-label="Âm lượng"
+          aria-label={tr('Âm lượng')}
           type="range"
           min="0"
           max="1"
@@ -659,15 +676,22 @@ function AudioPanel({ engine }: { engine: TempleEngine | null }) {
             onClick={() => engine?.toggleChannel(id)}
           >
             <Icon size={18} />
-            <span>{label}</span>
+            <span>{tr(label)}</span>
             <span className={`switch ${game.channels[id] ? 'on' : ''}`} />
           </button>
         ))}
       </div>
+      <RitualMixer engine={engine} />
       <button className="text-button" disabled={!game.sound} onClick={() => engine?.audio.bell()}>
-        <Bell size={16} /> Thỉnh một tiếng chuông
+        <Bell size={16} /> {tr('Thỉnh một tiếng chuông')}
       </button>
-      <p className="footnote">Âm thanh được tổng hợp riêng cho An Nhiên. Không sử dụng bản ghi tụng kinh.</p>
+      <p className="footnote">
+        {t(
+          'Âm thanh và giọng niệm được tổng hợp cho An Nhiên.',
+          'Sound and chanting are synthesized for An Nhiên.',
+          '안니엔을 위해 음향과 염불 음성을 합성했습니다.',
+        )}
+      </p>
     </>
   );
 }
@@ -675,23 +699,26 @@ function BeadsPanel({ engine }: { engine: TempleEngine | null }) {
   const game = useGame();
   const start = useRef<{ x: number; y: number } | null>(null);
   const swiped = useRef(false);
+  const [pull, setPull] = useState(0);
+  const [cycles, setCycles] = useState(() => readJournal().total.cycles);
   const [pulse, setPulse] = useState(0);
   const next = () => {
     engine?.nextBead();
+    if (getState().beads === 108) setCycles(readJournal().total.cycles);
     setPulse((n) => n + 1);
   };
   return (
     <>
       <PanelHeading
-        kicker="MỖI HẠT, MỘT NIỆM AN LÀNH"
-        title="Chuỗi 108 hạt"
-        description="Chạm hoặc vuốt trên chuỗi. Nhẹ nhàng từng hạt một."
+        kicker={tr('MỖI HẠT, MỘT NIỆM AN LÀNH')}
+        title={tr('Chuỗi 108 hạt')}
+        description={tr('Chạm hoặc vuốt trên chuỗi. Nhẹ nhàng từng hạt một.')}
       />
       <div
         className={`bead-board ${game.beads === 108 ? 'complete' : ''}`}
         role="button"
         tabIndex={0}
-        aria-label="Lần thêm một hạt"
+        aria-label={tr('Lần thêm một hạt')}
         onKeyDown={(e) => {
           if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
             e.preventDefault();
@@ -704,18 +731,23 @@ function BeadsPanel({ engine }: { engine: TempleEngine | null }) {
           e.currentTarget.setPointerCapture(e.pointerId);
         }}
         onPointerMove={(e) => {
+          if (start.current)
+            setPull(Math.min(1, Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y) / 30));
           if (start.current && Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y) > 30) {
             next();
             swiped.current = true;
             start.current = { x: e.clientX, y: e.clientY };
+            setPull(0);
           }
         }}
         onPointerUp={() => {
           if (start.current && !swiped.current) next();
           start.current = null;
+          setPull(0);
         }}
         onPointerCancel={() => {
           start.current = null;
+          setPull(0);
         }}
       >
         <svg viewBox="0 0 320 300" aria-hidden="true">
@@ -732,7 +764,8 @@ function BeadsPanel({ engine }: { engine: TempleEngine | null }) {
           </defs>
           <ellipse cx="160" cy="140" rx="125" ry="113" fill="none" stroke="#c3b397" strokeWidth="1" />
           {Array.from({ length: 108 }, (_, i) => {
-            const angle = (i / 108) * Math.PI * 2 + Math.PI / 2;
+            const slide = Math.max(0, 1 - Math.abs(i - game.beads) / 3) * pull;
+            const angle = ((i + slide) / 108) * Math.PI * 2 + Math.PI / 2;
             return (
               <circle
                 key={i}
@@ -756,24 +789,55 @@ function BeadsPanel({ engine }: { engine: TempleEngine | null }) {
         <div className="bead-number" key={pulse}>
           <Lotus size={28} />
           <strong>{game.beads.toString().padStart(2, '0')}</strong>
-          <span>TRÊN 108 HẠT</span>
+          <span>{tr('TRÊN 108 HẠT')}</span>
         </div>
       </div>
       <div className="bead-status">
         {game.beads === 108 ? (
           <>
-            <Sparkles size={16} /> Trọn một vòng. Tâm thêm an.
+            <Sparkles size={16} /> {tr('Trọn một vòng. Tâm thêm an.')}
           </>
         ) : (
-          'Hít vào an tĩnh · Thở ra nhẹ nhàng'
+          tr('Hít vào an tĩnh · Thở ra nhẹ nhàng')
         )}
       </div>
-      <button className="primary" disabled={game.beads === 108} onClick={next}>
-        Lần một hạt <BeadsIcon />
+      <button className="primary" disabled={game.beads === 108 && !engine?.continueMala} onClick={next}>
+        {tr('Lần một hạt')} <BeadsIcon />
       </button>
       <button className="text-button centered" onClick={() => engine?.resetBeads()}>
-        <RotateCcw size={14} /> Bắt đầu vòng mới
+        <RotateCcw size={14} /> {tr('Bắt đầu vòng mới')}
       </button>
+      <p className="footnote">
+        {t('Số vòng đã trọn', 'Completed cycles', '완료한 회차')} · {cycles}
+      </p>
+      {engine && (
+        <label className="ritual-check">
+          <input
+            type="checkbox"
+            checked={engine.continueMala}
+            onChange={(e) => {
+              engine.continueMala = e.target.checked;
+              saveSetting('sansa-mala-continue', engine.continueMala ? '1' : '0');
+              setPulse((n) => n + 1);
+            }}
+          />
+          {t('Tiếp tục sang vòng mới', 'Continue into the next cycle', '다음 회차로 이어가기')}
+        </label>
+      )}
+      {engine && (
+        <label className="ritual-check">
+          <input
+            type="checkbox"
+            checked={engine.haptics}
+            onChange={(e) => {
+              engine.haptics = e.target.checked;
+              saveSetting('sansa-haptics', engine.haptics ? '1' : '0');
+              setPulse((n) => n + 1);
+            }}
+          />
+          {t('Rung nhẹ khi lần hạt', 'Bead haptics', '염주 진동')}
+        </label>
+      )}
     </>
   );
 }
@@ -785,9 +849,9 @@ function SettingsPanel({ engine }: { engine: TempleEngine | null }) {
   return (
     <>
       <PanelHeading
-        kicker="THEO CÁCH CỦA BẠN"
-        title="Một chút riêng mình"
-        description="Tên gọi nhẹ nhàng, một màu áo yêu thích."
+        kicker={tr('THEO CÁCH CỦA BẠN')}
+        title={tr('Một chút riêng mình')}
+        description={tr('Tên gọi nhẹ nhàng, một màu áo yêu thích.')}
       />
       <form
         onSubmit={async (e) => {
@@ -796,24 +860,24 @@ function SettingsPanel({ engine }: { engine: TempleEngine | null }) {
           setSaving(true);
           try {
             await engine.updateIdentity(name.trim() || 'Mây an nhiên', color);
-            toast('Đã cập nhật tên và màu áo.');
+            toast(tr('Đã cập nhật tên và màu áo.'));
           } finally {
             setSaving(false);
           }
         }}
       >
         <label>
-          Tên trong sân chùa
+          {tr('Tên trong sân chùa')}
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={28} required />
         </label>
         <label className="color-label">
-          Màu áo
+          {tr('Màu áo')}
           <div className="robe-colors">
             {['#c88943', '#9f654c', '#7d8b65', '#82718c', '#668d91'].map((c) => (
               <button
                 type="button"
                 key={c}
-                aria-label={`Màu áo ${c}`}
+                aria-label={tr('Màu áo {0}', c)}
                 aria-pressed={color === c}
                 onClick={() => setColor(c)}
                 style={{ background: c }}
@@ -824,34 +888,46 @@ function SettingsPanel({ engine }: { engine: TempleEngine | null }) {
           </div>
         </label>
         <button className="primary" disabled={saving} aria-busy={saving}>
-          Lưu thay đổi <Check size={17} />
+          {tr('Lưu thay đổi')} <Check size={17} />
         </button>
       </form>
       <div className="setting-section">
         <label>
-          Chất lượng hình ảnh
+          {t('Ngôn ngữ', 'Language', '언어')}
+          <LanguagePicker />
+        </label>
+        <label>
+          {t('Ánh sáng', 'Sky and light', '하늘과 빛')}
+          <select value={game.dayMode} onChange={(e) => engine?.setDayMode(e.target.value as DayMode)}>
+            <option value="cycle">{t('Chu kỳ 20 phút', '20-minute cycle', '20분 주기')}</option>
+            <option value="sunrise">{t('Bình minh', 'Sunrise', '새벽')}</option>
+            <option value="day">{t('Ban ngày', 'Daylight', '낮')}</option>
+            <option value="sunset">{t('Hoàng hôn', 'Sunset', '해 질 녘')}</option>
+            <option value="night">{t('Đêm trăng', 'Moonlight', '달밤')}</option>
+          </select>
+        </label>
+        <label>
+          {tr('Chất lượng hình ảnh')}
           <select
             value={game.quality}
-            onChange={(e) => engine?.setQuality(e.target.value as 'auto' | 'high' | 'medium' | 'low')}
+            onChange={(e) => engine?.setQuality(e.target.value as typeof game.quality)}
           >
-            <option value="auto">Tự động theo thiết bị</option>
-            <option value="high">Cao · Bóng đổ mềm</option>
-            <option value="medium">Vừa · Cân bằng</option>
-            <option value="low">Nhẹ · Tiết kiệm tài nguyên</option>
+            <option value="auto">{tr('Tự động theo thiết bị')}</option>
+            <option value="high">{tr('Cao · Bóng đổ mềm')}</option>
+            <option value="ultra">{t('Rất cao · Ultra', 'Ultra · full detail', '울트라 · 최고 품질')}</option>
+            <option value="medium">{tr('Vừa · Cân bằng')}</option>
+            <option value="low">{tr('Nhẹ · Tiết kiệm tài nguyên')}</option>
           </select>
         </label>
         <button className="text-button" onClick={() => engine?.resetCamera()}>
-          <RotateCcw size={15} /> Khôi phục góc nhìn
+          <RotateCcw size={15} /> {tr('Khôi phục góc nhìn')}
         </button>
       </div>
       <p className="footnote">
-        Đo tại trình duyệt: {game.fps} khung hình/giây · {game.drawCalls} lệnh vẽ/khung. Kết quả thay đổi theo
-        thiết bị và góc nhìn.
+        {tr('Đo tại trình duyệt:')} {game.fps} {tr('khung hình/giây ·')} {game.drawCalls}{' '}
+        {tr('lệnh vẽ/khung. Kết quả thay đổi theo thiết bị và góc nhìn.')}
       </p>
-      <p className="footnote">
-        Tên, màu áo và chất lượng được lưu trên thiết bị này. Tiến trình thực hành bắt đầu lại khi tải lại
-        trang.
-      </p>
+      <p className="footnote">{tr('Tên, màu áo và sổ thực hành được lưu trên thiết bị này.')}</p>
     </>
   );
 }
@@ -859,61 +935,70 @@ function HelpPanel() {
   return (
     <>
       <PanelHeading
-        kicker="CỨ THẬT CHẬM THÔI"
-        title="Dạo bước trong chùa"
-        description="Không có đích đến. Chỉ có những bước chân bình yên."
+        kicker={tr('CỨ THẬT CHẬM THÔI')}
+        title={tr('Dạo bước trong chùa')}
+        description={tr('Không có đích đến. Chỉ có những bước chân bình yên.')}
       />
       <div className="help-list">
         <div>
           <Footprints size={20} />
           <span>
-            <strong>Đi một chút</strong>
+            <strong>{tr('Đi một chút')}</strong>
             <p>
-              WASD hoặc phím mũi tên. Giữ Shift để chạy. Trên điện thoại, dùng cần cảm ứng; nút Chạy bật/tắt
-              chạy.
+              {tr(
+                'WASD hoặc phím mũi tên. Giữ Shift để chạy. Trên điện thoại, dùng cần cảm ứng; nút Chạy bật/tắt chạy.',
+              )}
             </p>
           </span>
         </div>
         <div>
           <Expand size={20} />
           <span>
-            <strong>Nhìn quanh</strong>
-            <p>Kéo chuột hoặc vuốt để xoay. Cuộn chuột hoặc chụm hai ngón tay để phóng to, thu nhỏ.</p>
+            <strong>{tr('Nhìn quanh')}</strong>
+            <p>
+              {tr('Kéo chuột hoặc vuốt để xoay. Cuộn chuột hoặc chụm hai ngón tay để phóng to, thu nhỏ.')}
+            </p>
           </span>
         </div>
         <div>
           <Lotus size={23} />
           <span>
-            <strong>Ngồi lại</strong>
+            <strong>{tr('Ngồi lại')}</strong>
             <p>
-              Nhấn E hoặc F gần bồ đoàn trống để ngồi. Nhấn E trước tượng Phật để cầu nguyện, nhấn lại để kết
-              thúc. Bạn cũng có thể chọn Ngồi thiền để tự đi đến.
+              {tr(
+                'Nhấn E hoặc F gần bồ đoàn trống để ngồi. Nhấn E trước tượng Phật để cầu nguyện, nhấn lại để kết thúc. Bạn cũng có thể chọn Ngồi thiền để tự đi đến.',
+              )}
             </p>
           </span>
         </div>
         <div>
           <BowIcon />
           <span>
-            <strong>Lễ Phật & chắp tay</strong>
-            <p>Mỗi lượt lễ hoàn chỉnh được tính một lần. Dừng sẽ kết thúc lượt đang thực hiện rồi nghỉ.</p>
+            <strong>{tr('Lễ Phật & chắp tay')}</strong>
+            <p>
+              {tr('Mỗi lượt lễ hoàn chỉnh được tính một lần. Dừng sẽ kết thúc lượt đang thực hiện rồi nghỉ.')}
+            </p>
           </span>
         </div>
         <div>
           <Users size={20} />
           <span>
-            <strong>Cùng hiện diện</strong>
+            <strong>{tr('Cùng hiện diện')}</strong>
             <p>
-              Chia sẻ cùng đường dẫn phòng để thấy nhau khi máy chủ đang kết nối. Bồ đoàn được giữ riêng cho
-              người đã ngồi.
+              {tr(
+                'Chia sẻ cùng đường dẫn phòng để thấy nhau khi máy chủ đang kết nối. Bồ đoàn được giữ riêng cho người đã ngồi.',
+              )}
             </p>
           </span>
         </div>
       </div>
-      <div className="help-quote">
-        “Một hơi thở sâu,
-        <br />
-        một khoảng trời rộng.”
-      </div>
+      <p className="footnote">
+        {t(
+          '1 hoặc Space để lễ hoặc múa ở Sân Trăng. 2 mở chuỗi hạt, 3 chắp tay, 5 gõ mõ. Nhấn I gần lư hương để xếp lượt.',
+          'Press 1 or Space to bow, or dance at the moonlit stage. 2 opens the mala, 3 greets, 5 strikes the drum. Press I beside the burner to join the incense queue.',
+          '1 또는 스페이스로 절을 하거나 달빛 마당에서 춤을 춥니다. 2는 염주, 3은 합장, 5는 목탁입니다. 향로 옆에서 I를 눌러 차례를 기다리세요.',
+        )}
+      </p>
     </>
   );
 }

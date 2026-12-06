@@ -488,6 +488,16 @@ export function createArchitecture() {
       for (let j = -3; j <= 3; j++) box(detail, mats.woodLight, [x, 1.3, z + j * 0.5], [0.09, 0.9, 0.09]);
     }
   // Paired columns at the back, leaving all twelve cushions visually unobstructed.
+  // A silk landscape hangs behind the altar. The gilt edge and dark mount also frame it at night.
+  box(detail, mats.woodDark, [0, 3.45, -13.02], [14.4, 4.86, 0.1]);
+  box(detail, mats.goldDark, [0, 3.45, -12.94], [14.25, 4.72, 0.05]);
+  if (typeof document !== 'undefined') {
+    const silk = new THREE.TextureLoader().load('/mountain-silk.webp');
+    silk.colorSpace = THREE.SRGBColorSpace;
+    silk.anisotropy = 2;
+    const mural = new THREE.MeshStandardMaterial({ map: silk, color: '#fff8e6', roughness: 1 });
+    shape(detail, new THREE.PlaneGeometry(14.08, 4.58), mural, [0, 3.45, -12.9]);
+  }
   for (const x of [-4.3, 4.3]) {
     cyl(detail, mats.wood, [x, 3.5, -12.1], [0.23, 5.7, 0.23]);
     lantern(detail, x, 4.75, -11, 1.3);
